@@ -1,0 +1,9 @@
+build/
+ipa/
+*.ipa
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env
+.DS_Store
+xcuserdata/
