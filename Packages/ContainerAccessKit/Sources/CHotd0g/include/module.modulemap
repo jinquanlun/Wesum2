@@ -1,0 +1,5 @@
+module CHotd0g {
+    header "Hotd0gShim.h"
+    header "Hotd0gExtra.h"
+    export *
+}

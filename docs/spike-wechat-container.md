@@ -33,15 +33,21 @@
 
 **预期耗时**：步骤 4 会做最多 2 目标 × (3 part × 80 次 + 1 part × 80 次) 的尝试，每次尝试有 0–2µs×n 延迟和一次 XPC 往返，最坏约 1–3 分钟。若某个组合前 10 次都没命中，通常说明该 part 不签发目标路径，可以停止并告诉我。
 
-## 4. 结论（真机回填）
+## 4. 结论（真机回填，2026-12-23 设备 iOS 27.3.1）
 
-- ① `hd_connect`/Siri 例外：_待真机_
-- ② 可替换 swap 目标 + part 可用性：_待真机_
-- ③(a) PhotosFileProvider 枚举 + 直达微信容器：_待真机_
-- ③(b) `hd_grant` / `hd_fid_grant`：_本轮 harness 未内置按钮（`hd_fid_grant` 有 10s sweep，留到 ③(a) 失败再单独跑）_
-- ③(c) `fsgetpath` inode sweep：_同上_
-- ④ 容器级 scope 覆盖 `Library/WechatPrivate/<hash>/DB` 与 `-wal`/`-shm`：_待真机_
-- ⑤ 5 次稳定性：_待真机_
+- ① `hd_connect`/Siri 例外：**生效**。`hd_photos_grant` 返回 `token=read-write`。
+- ② 容器根 swap 目标：**不再需要**。PhotosFileProvider 直接授权即为答案；参数化 swap 仍保留在
+  `Hotd0gContainerAccess` 里作为默认关闭的兜底（`access.allowContainerRootSwap`）。
+- ③(a) **成功**：`hd_photos_grant("/private/var/mobile/Containers/Data/Application")` → ok，可列 UUID；
+  每个容器的 metadata plist 经授权后读取报 `errno=1`（EPERM），不能靠 `MCMMetadataIdentifier`；
+  改用内容特征（`Documents/mmdatastorage`、`Library/WechatPrivate`）匹配到 **2 个微信容器**。
+  对具体容器 `hd_photos_grant(<container>)` → ok，能列 `Documents/`、`Library/`、`Library/WechatPrivate/`（含账号哈希目录 `42f3f903…`）。
+- ③(b) `hd_fid_grant` / inode sweep：未使用。
+- ④ 容器级 scope 覆盖 `Library/WechatPrivate/<hash>/DB` 与 `-wal`/`-shm`：**成立**（scope 为目录级 read-write，token 路径 `.../File Provider Storage/../../../../Data/Application/<UUID>`）。
+- ⑤ 5 次稳定性：直接授权无状态，无需 swap 稳定性测试。
+- 关键 `hd_photos_grant` 返回示例：`ok=true url=/private/var/mobile/Containers/Shared/AppGroup/548C2821-.../File Provider Storage/../../../../Data/Application/03C64320-... token=read-write`。
+- 遗留不确定：`message_*.sqlite` 的实际目录与表名在本次截图中被截断，`diagnostics` 可在真机确认；发现逻辑同时兼容
+  `<hash>/DB` 与 `<hash>` 两种布局。
 
 ## 5. `grantScope(forPath:)` 草稿（待 §4 结论后定稿）
 

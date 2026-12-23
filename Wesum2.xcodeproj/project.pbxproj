@@ -1,0 +1,486 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		13EFF8534418D5256987F500 /* WeChatData in Frameworks */ = {isa = PBXBuildFile; productRef = C5457A9614B6C88523931304 /* WeChatData */; };
+		17F509A3874569316039C7B7 /* DiagnosticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35584047BB4DED9B4D7F287 /* DiagnosticsView.swift */; };
+		3550B0ACD9C3D1A990206BF7 /* CHotd0g in Frameworks */ = {isa = PBXBuildFile; productRef = D202E930B9E50EC031A75C99 /* CHotd0g */; };
+		41DC5D8BD9751179E6350306 /* QAView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2EB635B5372660C4046FAF4 /* QAView.swift */; };
+		632C5F24F4249ACB8150172A /* Snapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EB0C9A88E77573C9203D497 /* Snapshot.swift */; };
+		75732730578D8927C722060A /* SummariesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D45641C9738E5D417F1D0668 /* SummariesView.swift */; };
+		810D11D83BAE39C147BCB292 /* ChatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1647F52E7624DDFF83DA5774 /* ChatsView.swift */; };
+		819800968AD39BD85A94C518 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9789801D74D320BA6217DA6B /* SettingsView.swift */; };
+		82E478E3B87134E1205940C0 /* Wesum2App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 263B004362004F08BBA7BCD4 /* Wesum2App.swift */; };
+		86B765D1C682944445D1BA64 /* QAEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AED0870383A76A6BA5F3CAB1 /* QAEngine.swift */; };
+		880FFB64C2525E59883D074C /* TodosView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33B61BB6256C1CDCEE0C5A9 /* TodosView.swift */; };
+		9898C826160682C72DFBEA8F /* InspirationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B86D252DE5066E5094B29A2 /* InspirationsView.swift */; };
+		9D379A46648756497C83935D /* ImageOCR.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81B3DC9C7EC4D792E9C81536 /* ImageOCR.swift */; };
+		AC2FEEA7F5AF62C4A1D45179 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE07A25F18AA542F12076E18 /* AppModel.swift */; };
+		ACFED6569714B545A954DD8D /* DeepSeek.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB63DCEB839BEB57013DB51B /* DeepSeek.swift */; };
+		BAA340683F47F684687652CD /* ChatRepo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0278B6DB2B4391BEA1F292AC /* ChatRepo.swift */; };
+		C4A7320E67DC7012E734AA94 /* LocalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDBF0C35888D9FE3E8523EF0 /* LocalStore.swift */; };
+		E43BC44817A2EC4AB8193135 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37F8B50A0648AD93DAC28BC4 /* NotificationManager.swift */; };
+		E66CFC7968B67DE8EF341AE4 /* ContainerAccessKit in Frameworks */ = {isa = PBXBuildFile; productRef = FB96D749B2481A71B35BF550 /* ContainerAccessKit */; };
+		E6F644D4AE095E04072A5EEE /* WeChatAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDD481660A6439C09BAA1675 /* WeChatAccess.swift */; };
+		E9041C46EFA07CAA63F52179 /* Pipelines.swift in Sources */ = {isa = PBXBuildFile; fileRef = A734FD6A8469AAE75A5D9958 /* Pipelines.swift */; };
+		FF164937524D9B06EF21A2D7 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 543718ECDA747ADE065FF9B9 /* Theme.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0278B6DB2B4391BEA1F292AC /* ChatRepo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatRepo.swift; sourceTree = "<group>"; };
+		1647F52E7624DDFF83DA5774 /* ChatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatsView.swift; sourceTree = "<group>"; };
+		194FA95495CF9D47CEC92995 /* ContainerAccessKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ContainerAccessKit; path = Packages/ContainerAccessKit; sourceTree = SOURCE_ROOT; };
+		263B004362004F08BBA7BCD4 /* Wesum2App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wesum2App.swift; sourceTree = "<group>"; };
+		37F8B50A0648AD93DAC28BC4 /* NotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationManager.swift; sourceTree = "<group>"; };
+		543718ECDA747ADE065FF9B9 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		5EB0C9A88E77573C9203D497 /* Snapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Snapshot.swift; sourceTree = "<group>"; };
+		66E9C740150FB4E05F782EE4 /* WeChatData */ = {isa = PBXFileReference; lastKnownFileType = folder; name = WeChatData; path = Packages/WeChatData; sourceTree = SOURCE_ROOT; };
+		7B86D252DE5066E5094B29A2 /* InspirationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InspirationsView.swift; sourceTree = "<group>"; };
+		81B3DC9C7EC4D792E9C81536 /* ImageOCR.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageOCR.swift; sourceTree = "<group>"; };
+		9789801D74D320BA6217DA6B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		A2EB635B5372660C4046FAF4 /* QAView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QAView.swift; sourceTree = "<group>"; };
+		A734FD6A8469AAE75A5D9958 /* Pipelines.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pipelines.swift; sourceTree = "<group>"; };
+		AED0870383A76A6BA5F3CAB1 /* QAEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QAEngine.swift; sourceTree = "<group>"; };
+		B7438F21AD61AC54FD72DB08 /* Wesum2.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Wesum2.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C35584047BB4DED9B4D7F287 /* DiagnosticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsView.swift; sourceTree = "<group>"; };
+		CDD481660A6439C09BAA1675 /* WeChatAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeChatAccess.swift; sourceTree = "<group>"; };
+		CE07A25F18AA542F12076E18 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		D45641C9738E5D417F1D0668 /* SummariesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SummariesView.swift; sourceTree = "<group>"; };
+		DDBF0C35888D9FE3E8523EF0 /* LocalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalStore.swift; sourceTree = "<group>"; };
+		F33B61BB6256C1CDCEE0C5A9 /* TodosView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodosView.swift; sourceTree = "<group>"; };
+		FB63DCEB839BEB57013DB51B /* DeepSeek.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepSeek.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C42354B4B7C62269A0B7F5A2 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E66CFC7968B67DE8EF341AE4 /* ContainerAccessKit in Frameworks */,
+				13EFF8534418D5256987F500 /* WeChatData in Frameworks */,
+				3550B0ACD9C3D1A990206BF7 /* CHotd0g in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		25E6DBB0FC08ADE878E67138 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				CE07A25F18AA542F12076E18 /* AppModel.swift */,
+				0278B6DB2B4391BEA1F292AC /* ChatRepo.swift */,
+				81B3DC9C7EC4D792E9C81536 /* ImageOCR.swift */,
+				DDBF0C35888D9FE3E8523EF0 /* LocalStore.swift */,
+				37F8B50A0648AD93DAC28BC4 /* NotificationManager.swift */,
+				5EB0C9A88E77573C9203D497 /* Snapshot.swift */,
+				CDD481660A6439C09BAA1675 /* WeChatAccess.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		3AEDF1E65B3AE22F682BDDFD /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				5720EAD1AA3422507054ABD6 /* AI */,
+				3B2100992B7C233087F1E218 /* App */,
+				25E6DBB0FC08ADE878E67138 /* Core */,
+				62BD33C5F7CAAA7FDE8CA746 /* Views */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		3B2100992B7C233087F1E218 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				263B004362004F08BBA7BCD4 /* Wesum2App.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		427905AB0D6859C11ECC2206 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				194FA95495CF9D47CEC92995 /* ContainerAccessKit */,
+				66E9C740150FB4E05F782EE4 /* WeChatData */,
+			);
+			path = Packages;
+			sourceTree = "<group>";
+		};
+		5679A493186BAB2A99370FE5 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B7438F21AD61AC54FD72DB08 /* Wesum2.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		5720EAD1AA3422507054ABD6 /* AI */ = {
+			isa = PBXGroup;
+			children = (
+				FB63DCEB839BEB57013DB51B /* DeepSeek.swift */,
+				A734FD6A8469AAE75A5D9958 /* Pipelines.swift */,
+				AED0870383A76A6BA5F3CAB1 /* QAEngine.swift */,
+			);
+			path = AI;
+			sourceTree = "<group>";
+		};
+		62BD33C5F7CAAA7FDE8CA746 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				1647F52E7624DDFF83DA5774 /* ChatsView.swift */,
+				C35584047BB4DED9B4D7F287 /* DiagnosticsView.swift */,
+				7B86D252DE5066E5094B29A2 /* InspirationsView.swift */,
+				A2EB635B5372660C4046FAF4 /* QAView.swift */,
+				9789801D74D320BA6217DA6B /* SettingsView.swift */,
+				D45641C9738E5D417F1D0668 /* SummariesView.swift */,
+				543718ECDA747ADE065FF9B9 /* Theme.swift */,
+				F33B61BB6256C1CDCEE0C5A9 /* TodosView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		F83256C123FA8420A10E21A4 = {
+			isa = PBXGroup;
+			children = (
+				427905AB0D6859C11ECC2206 /* Packages */,
+				3AEDF1E65B3AE22F682BDDFD /* Sources */,
+				5679A493186BAB2A99370FE5 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		4FC511B8DC16F10F413F8429 /* Wesum2 */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 571F87825E4AA085673E1122 /* Build configuration list for PBXNativeTarget "Wesum2" */;
+			buildPhases = (
+				2BC79E2D762F9308CA4FE533 /* Sources */,
+				C42354B4B7C62269A0B7F5A2 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Wesum2;
+			packageProductDependencies = (
+				FB96D749B2481A71B35BF550 /* ContainerAccessKit */,
+				C5457A9614B6C88523931304 /* WeChatData */,
+				D202E930B9E50EC031A75C99 /* CHotd0g */,
+			);
+			productName = Wesum2;
+			productReference = B7438F21AD61AC54FD72DB08 /* Wesum2.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E5C264EFC3D79D7D271A21D5 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					4FC511B8DC16F10F413F8429 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 56E61647721DF3E7533B8503 /* Build configuration list for PBXProject "Wesum2" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = F83256C123FA8420A10E21A4;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				3DB3813AB924A392175BC0B2 /* XCLocalSwiftPackageReference "Packages/ContainerAccessKit" */,
+				C1E040F983173AC44BEE3FAF /* XCLocalSwiftPackageReference "Packages/WeChatData" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 5679A493186BAB2A99370FE5 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				4FC511B8DC16F10F413F8429 /* Wesum2 */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2BC79E2D762F9308CA4FE533 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AC2FEEA7F5AF62C4A1D45179 /* AppModel.swift in Sources */,
+				BAA340683F47F684687652CD /* ChatRepo.swift in Sources */,
+				810D11D83BAE39C147BCB292 /* ChatsView.swift in Sources */,
+				ACFED6569714B545A954DD8D /* DeepSeek.swift in Sources */,
+				17F509A3874569316039C7B7 /* DiagnosticsView.swift in Sources */,
+				9D379A46648756497C83935D /* ImageOCR.swift in Sources */,
+				9898C826160682C72DFBEA8F /* InspirationsView.swift in Sources */,
+				C4A7320E67DC7012E734AA94 /* LocalStore.swift in Sources */,
+				E43BC44817A2EC4AB8193135 /* NotificationManager.swift in Sources */,
+				E9041C46EFA07CAA63F52179 /* Pipelines.swift in Sources */,
+				86B765D1C682944445D1BA64 /* QAEngine.swift in Sources */,
+				41DC5D8BD9751179E6350306 /* QAView.swift in Sources */,
+				819800968AD39BD85A94C518 /* SettingsView.swift in Sources */,
+				632C5F24F4249ACB8150172A /* Snapshot.swift in Sources */,
+				75732730578D8927C722060A /* SummariesView.swift in Sources */,
+				FF164937524D9B06EF21A2D7 /* Theme.swift in Sources */,
+				880FFB64C2525E59883D074C /* TodosView.swift in Sources */,
+				E6F644D4AE095E04072A5EEE /* WeChatAccess.swift in Sources */,
+				82E478E3B87134E1205940C0 /* Wesum2App.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		4794F3DA7AD7A6ED9D36FB4A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				CODE_SIGN_ENTITLEMENTS = Wesum2.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				INFOPLIST_KEY_CFBundleDisplayName = Wesum;
+				INFOPLIST_KEY_NSUserNotificationsUsageDescription = "用于待办到期提醒";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.0.0;
+				OTHER_LDFLAGS = "-lsqlite3";
+				PRODUCT_BUNDLE_IDENTIFIER = com.quan.wesum2;
+				PRODUCT_NAME = Wesum2;
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		628489E75E000CE5309C6C1C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_IDENTITY = "";
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		CD3F6C8A8FBBE7FAC5E73D98 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				CODE_SIGN_ENTITLEMENTS = Wesum2.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				INFOPLIST_KEY_CFBundleDisplayName = Wesum;
+				INFOPLIST_KEY_NSUserNotificationsUsageDescription = "用于待办到期提醒";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.0.0;
+				OTHER_LDFLAGS = "-lsqlite3";
+				PRODUCT_BUNDLE_IDENTIFIER = com.quan.wesum2;
+				PRODUCT_NAME = Wesum2;
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		EDC347E301A99B7CBCF0D7F9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_IDENTITY = "";
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		56E61647721DF3E7533B8503 /* Build configuration list for PBXProject "Wesum2" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				628489E75E000CE5309C6C1C /* Debug */,
+				EDC347E301A99B7CBCF0D7F9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		571F87825E4AA085673E1122 /* Build configuration list for PBXNativeTarget "Wesum2" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CD3F6C8A8FBBE7FAC5E73D98 /* Debug */,
+				4794F3DA7AD7A6ED9D36FB4A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		3DB3813AB924A392175BC0B2 /* XCLocalSwiftPackageReference "Packages/ContainerAccessKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/ContainerAccessKit;
+		};
+		C1E040F983173AC44BEE3FAF /* XCLocalSwiftPackageReference "Packages/WeChatData" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/WeChatData;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		C5457A9614B6C88523931304 /* WeChatData */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = WeChatData;
+		};
+		D202E930B9E50EC031A75C99 /* CHotd0g */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CHotd0g;
+		};
+		FB96D749B2481A71B35BF550 /* ContainerAccessKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ContainerAccessKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = E5C264EFC3D79D7D271A21D5 /* Project object */;
+}
