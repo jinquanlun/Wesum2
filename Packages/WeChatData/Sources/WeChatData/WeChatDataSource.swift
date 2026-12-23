@@ -48,12 +48,21 @@ public enum WeChatSnapshot {
             : account.dbDirPath
         let entries = try await scope.list(relDir)
         var n = 0
+        // scope 已经在进程内生效（hd_photos_grant 时 consume）：优先直接 FileManager 拷贝（内核级拷贝，最快）；
+        // 失败再退回 scope.read 分块读。
         for e in entries where !e.isDirectory && WeChatDiscovery.wantedDatabaseFile(e.name) {
+            let src = (account.containerPath as NSString).appendingPathComponent(relDir + "/" + e.name)
+            let dst = destination.appendingPathComponent(e.name)
+            if fm.fileExists(atPath: dst.path) { try? fm.removeItem(at: dst) }
+            if fm.fileExists(atPath: src), (try? fm.copyItem(atPath: src, toPath: dst.path)) != nil {
+                n += 1
+                continue
+            }
             let rel = relDir + "/" + e.name
             let size = e.size
             var data = Data()
             var offset: UInt64 = 0
-            let chunk: UInt64 = 4 * 1024 * 1024
+            let chunk: UInt64 = 8 * 1024 * 1024
             while offset < size {
                 let piece = try await scope.read(rel, offset: offset, length: Int(min(chunk, size - offset)))
                 if piece.isEmpty { break }
@@ -61,7 +70,7 @@ public enum WeChatSnapshot {
                 offset += UInt64(piece.count)
                 if UInt64(piece.count) < chunk { break }
             }
-            try data.write(to: destination.appendingPathComponent(e.name), options: .atomic)
+            try data.write(to: dst, options: .atomic)
             n += 1
         }
         // 优先复制 WCDB_Contact.sqlite，否则说明目录不对
@@ -90,37 +99,20 @@ public final class LiveWeChatDataSource: ChatDataSource, @unchecked Sendable {
     }
 
     public func accounts() async throws -> [ChatAccount] {
-        let containers = try await WeChatDiscovery.containerPaths(access: access)
-        var result: [ChatAccount] = []
-        for container in containers {
-            guard await WeChatDiscovery.looksLikeWeChat(access: access, container: container) else { continue }
-            let dirs = await WeChatDiscovery.databaseDirectories(access: access, container: container)
-            for dir in dirs {
-                let scope = try? await access.grantScope(forPath: container)
-                guard let scope else { continue }
-                defer { Task { await scope.close() } }
-                let entries = await WeChatDiscovery.entries(scope, rel(container: container, dir: dir))
-                let msgCount = entries.filter { $0.name.hasPrefix("message_") && $0.name.hasSuffix(".sqlite") }.count
-                // 通过 scope 的 stat 取最新修改时间（ScopeEntry 无 mtime，用文件大小近似即可；时间取目录本身）
-                let latest = Date(timeIntervalSince1970: 0)
-                let parentPath = ((dir as NSString).lastPathComponent == "DB"
-                                  ? (dir as NSString).deletingLastPathComponent : dir)
-                let hash = (parentPath as NSString).lastPathComponent
-
-                let account = ChatAccount(
-                    id: "\(container)|\(dir)",
-                    appName: "微信",
-                    bundleID: "com.tencent.xin",
-                    containerPath: container,
-                    dbDirPath: dir,
-                    accountHash: hash,
-                    lastModified: latest == .distantPast ? Date(timeIntervalSince1970: 0) : latest,
-                    messageFileCount: msgCount
-                )
-                result.append(account)
-            }
+        // 一次 Data/Application 授权 + 一次扫描（见 WeChatDiscovery.scan）；不再逐容器授权。
+        let found = await WeChatDiscovery.scan(access: access)
+        return found.map { d in
+            ChatAccount(
+                id: "\(d.containerPath)|\(d.dbDirPath)",
+                appName: "微信",
+                bundleID: "com.tencent.xin",
+                containerPath: d.containerPath,
+                dbDirPath: d.dbDirPath,
+                accountHash: d.accountHash,
+                lastModified: d.lastModified,
+                messageFileCount: d.messageFileCount
+            )
         }
-        return result
     }
 
     private func rel(container: String, dir: String) -> String {

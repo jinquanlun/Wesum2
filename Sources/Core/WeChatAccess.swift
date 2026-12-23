@@ -95,15 +95,14 @@ enum WeChatAccess {
                 // 先做一次 probe（内部会 hd_connect + 对 AppGroup 父目录授权），与真机 spike 的调用顺序一致；
                 // 首次 XPC resolve 可能较慢，预热后 Data/Application 的授权更稳。
                 _ = await access.probe()
-                let containers = try await WeChatDiscovery.containerPaths(access: access)
+                // 只授权一次 Data/Application → 在同一个 scope 内一次扫出所有微信容器与账号
+                let found = await WeChatDiscovery.scan(access: access)
+                let containers = Array(Set(found.map(\.containerPath))).sorted()
                 containersBox.set(containers)
-                let src = LiveWeChatDataSource(access: access, snapshotRoot: Access.snapshotRoot)
-                let accs = try await src.accounts()
-                accountsBox.set(accs.map { a in
-                    WeChatAccount(id: a.id, appName: a.appName, bundleID: a.bundleID,
-                                  containerPath: a.containerPath, dbDirPath: a.dbDirPath,
-                                  accountHash: a.accountHash, lastModified: a.lastModified,
-                                  messageFileCount: a.messageFileCount)
+                accountsBox.set(found.map { d in
+                    WeChatAccount(id: "\(d.containerPath)|\(d.dbDirPath)", appName: "微信", bundleID: "com.tencent.xin",
+                                  containerPath: d.containerPath, dbDirPath: d.dbDirPath, accountHash: d.accountHash,
+                                  lastModified: d.lastModified, messageFileCount: d.messageFileCount)
                 })
             } catch {
                 errorBox.set(error.localizedDescription)
@@ -127,6 +126,8 @@ enum WeChatAccess {
     }
 
     private static func activeID(_ accounts: [WeChatAccount]) -> String? {
+        // accounts 已按最近活跃（DB 目录里 message_*.sqlite 的最大 mtime）降序；
+        // 默认选最近活跃的那个；若用户保存的 id 还在就尊重它。
         let saved = UserDefaults.standard.string(forKey: selectedAccountKey)
         return accounts.first(where: { $0.id == saved })?.id ?? accounts.first?.id
     }

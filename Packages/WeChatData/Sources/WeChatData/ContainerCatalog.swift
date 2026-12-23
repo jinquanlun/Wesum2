@@ -6,13 +6,17 @@
 //  微信容器发现：通过 ContainerAccessKit 的 scope 列目录（不使用 LaunchServices / metadata plist）。
 //
 //  P0-2 真机结论（iOS 27.3.1）：
-//   - `grantScope(forPath: "/private/var/mobile/Containers/Data/Application")` 返回 ok，可列全部 UUID 目录；
-//   - 每个容器的 `.com.apple.mobile_container_manager.metadata.plist` 经 scope 读取时 errno=1（EPERM），
-//     不能靠 MCMMetadataIdentifier 认微信；改用内容特征：`Documents/mmdatastorage` 或 `Library/WechatPrivate`。
-//     真机示例中这样匹配到 2 个微信容器（本机 + 可能的多开分身）。
-//   - 对具体容器路径 `grantScope(forPath: container)` 即可列出 Documents / Library / Library/WechatPrivate。
-//   - 账号数据库目录：`<container>/Library/WechatPrivate/<accountHash>/DB/`（`WCDB_Contact.sqlite` 所在），
-//     同时兼容旧版 `<container>/{Documents,Library/Caches,Library}/<hash>/DB/` 与 `<base>/<hash>` 两种形态。
+//   - `grantScope(forPath: /private/var/mobile/Containers/Data/Application)` 一次授权覆盖整个
+//     Data/Application 子树（type3 read-write，进程内有效）。**后续所有探测都在这一个 scope 里用相对路径做**
+//     POSIX 调用，不再对每个容器单独 hd_photos_grant —— 那才是之前「整次读取很慢」的原因：
+//     472 个容器 × 单容器授权（每走一次 VoiceShortcuts XPC）。
+//   - metadata.plist 读不到（errno=1），识别微信靠内容特征：
+//       Documents/mmdatastorage、Documents/LocalInfo.dat、Documents/MMResourceMgr、Library/WechatPrivate
+//   - 账号数据库目录有两种布局，真机两种都出现：
+//       Library/WechatPrivate/<accountHash>/DB/   ← 当前微信（优先）
+//       Documents/<accountHash>/DB/               ← 旧版
+//     同一个账号哈希可能两处都有（Documents 里是旧副本），所以每个「账号哈希」只取优先级最高的一处。
+//   - 账号由「最近活跃（DB 目录里 message_*.sqlite 的最大 mtime）」排序，默认选最近活跃的那个。
 //
 
 import Foundation
@@ -22,90 +26,100 @@ public enum WeChatDiscovery {
 
     public static let dataApplicationRoot = "/private/var/mobile/Containers/Data/Application"
 
-    /// 列出一层目录（名字 + 是否目录）。
+    /// 一个账号的两个候选目录里，优先取这个前缀（相对容器）。
+    static let preferredAccountPrefix = "Library/WechatPrivate/"
+
     static func entries(_ scope: any ContainerScope, _ rel: String) async -> [ScopeEntry] {
         (try? await scope.list(rel)) ?? []
+    }
+
+    static func statOf(_ scope: any ContainerScope, _ rel: String) async -> ScopeEntry? {
+        try? await scope.stat(rel)
     }
 
     static func isDirectory(_ scope: any ContainerScope, _ rel: String) async -> Bool {
         (try? await scope.stat(rel))?.isDirectory ?? false
     }
 
-    /// 列出 Data/Application 下所有容器 UUID 路径。
-    public static func containerPaths(access: any ContainerAccess) async throws -> [String] {
-        let scope = try await access.grantScope(forPath: dataApplicationRoot)
-        defer { Task { await scope.close() } }
-        let root = dataApplicationRoot
-        let list = await entries(scope, "")
-        return list.filter(\.isDirectory).map { root + "/" + $0.name }
+    // MARK: - 一次性扫描
+
+    /// 一个候选账号数据库目录（相对 Data/Application 根的路径，如 "<UUID>/Library/WechatPrivate/<hash>/DB"）。
+    public struct AccountDir: Sendable, Hashable {
+        public let containerRel: String    // "<UUID>"，相对 Data/Application
+        public let dbDirRel: String        // "<UUID>/Library/WechatPrivate/<hash>/DB"
+        public let accountHash: String
+        public let messageFileCount: Int
+        public let lastModified: Date
+        public let containerPath: String   // 绝对路径
+        public let dbDirPath: String       // 绝对路径
     }
 
-    /// 判断容器是否像微信：`Documents/mmdatastorage` 或 `Library/WechatPrivate` 存在，或 Library/Caches/com.tencent.xin 存在。
-    public static func looksLikeWeChat(access: any ContainerAccess, container: String) async -> Bool {
-        guard let scope = try? await access.grantScope(forPath: container) else { return false }
-        defer { Task { await scope.close() } }
-        let docs = await entries(scope, "Documents").map(\.name)
-        if docs.contains("mmdatastorage") || docs.contains("LocalInfo.dat") || docs.contains("MMResourceMgr") { return true }
-        if await isDirectory(scope, "Library/WechatPrivate") { return true }
-        let caches = await entries(scope, "Library/Caches").map(\.name)
-        if caches.contains("com.tencent.xin") { return true }
-        let prefs = await entries(scope, "Library/Preferences").map(\.name)
-        if prefs.contains("com.tencent.xin.plist") { return true }
-        return false
-    }
+    /// 只授权一次 Data/Application，然后在同一 scope 内扫描所有微信容器与账号目录。
+    /// 不再对每个容器单独 grant。
+    public static func scan(access: any ContainerAccess) async -> [AccountDir] {
+        guard let rootScope = try? await access.grantScope(forPath: dataApplicationRoot) else { return [] }
+        defer { Task { await rootScope.close() } }
+        let rootEntries = await entries(rootScope, "")
+        var result: [AccountDir] = []
 
-    /// 在容器里找所有含 WCDB_Contact.sqlite 的数据库目录。
-    public static func databaseDirectories(access: any ContainerAccess, container: String) async -> [String] {
-        guard let scope = try? await access.grantScope(forPath: container) else { return [] }
-        defer { Task { await scope.close() } }
-        return await databaseDirectories(scope: scope)
-    }
+        for container in rootEntries where container.isDirectory {
+            let base = container.name
 
-    /// 逻辑同上，但复用已授权 scope（相对 base = container）。
-    static func databaseDirectories(scope: any ContainerScope) async -> [String] {
-        var seen = Set<String>()
-        var dirs: [String] = []
-
-        func addIfValid(_ rel: String) async {
-            let std = rel
-            guard !seen.contains(std) else { return }
-            let list = await entries(scope, rel)
-            if list.contains(where: { $0.name == "WCDB_Contact.sqlite" && !$0.isDirectory }) {
-                seen.insert(std); dirs.append(std)
+            // 1. 微信特征：Library/WechatPrivate 存在，或 Documents 下任意微信文件名
+            var isWeChat = await isDirectory(rootScope, base + "/Library/WechatPrivate")
+            if !isWeChat {
+                let docs = await entries(rootScope, base + "/Documents").map(\.name)
+                isWeChat = docs.contains("mmdatastorage") || docs.contains("LocalInfo.dat") || docs.contains("MMResourceMgr")
             }
-        }
+            guard isWeChat else { continue }
 
-        let bases = ["Documents", "Library/WechatPrivate", "Library/Caches", "Library"]
-        for base in bases {
-            for child in await entries(scope, base) where child.isDirectory {
-                let childRel = base + "/" + child.name
-                let sub = await entries(scope, childRel).map(\.name)
-                if sub.contains("DB") {
-                    await addIfValid(childRel + "/DB")
-                }
-                await addIfValid(childRel)
+            // 2. 找账号目录
+            var hashes = Set<String>()
+            // 2a. Library/WechatPrivate/<hash>/DB
+            let wpBase = base + "/Library/WechatPrivate"
+            for child in await entries(rootScope, wpBase) where child.isDirectory {
+                let dbRel = wpBase + "/" + child.name + "/DB"
+                if (await statOf(rootScope, dbRel + "/WCDB_Contact.sqlite")) != nil { hashes.insert(child.name) }
             }
-        }
-
-        // 兜底：浅层递归找 WCDB_Contact.sqlite（深度 <= 5，预算 3000 次 list）
-        if dirs.isEmpty {
-            var budget = 3000
-            func walk(_ rel: String, _ depth: Int) async {
-                guard depth <= 5, budget > 0 else { return }
-                for e in await entries(scope, rel) where e.isDirectory && budget > 0 {
-                    budget -= 1
-                    let childRel = rel.isEmpty ? e.name : rel + "/" + e.name
-                    if e.name == "Img" || e.name == "mmexpt" || e.name == "Message" || e.name == "Audio" { continue }
-                    await addIfValid(childRel)
-                    if !seen.contains(childRel) { await walk(childRel, depth + 1) }
+            // 2b. Documents/<hash>/DB（旧布局；同一 hash 已被 WechatPrivate 命中则跳过）
+            let docBase = base + "/Documents"
+            for child in await entries(rootScope, docBase) where child.isDirectory && !hashes.contains(child.name) {
+                let dbRel = docBase + "/" + child.name + "/DB"
+                if (await statOf(rootScope, dbRel + "/WCDB_Contact.sqlite")) != nil { hashes.insert(child.name) }
+            }
+            // 2c. 极端兜底：Documents/<hash> 自身带 WCDB_Contact.sqlite（无 DB 子目录）
+            if hashes.isEmpty {
+                for child in await entries(rootScope, docBase) where child.isDirectory {
+                    if (await statOf(rootScope, docBase + "/" + child.name + "/WCDB_Contact.sqlite")) != nil { hashes.insert(child.name) }
                 }
             }
-            await walk("", 0)
+
+            for hash in hashes {
+                // 确定唯一的 dbDirRel：优先 Library/WechatPrivate/<hash>/DB，其次 Documents/<hash>/DB
+                var dbDirRel: String?
+                for candidate in ["\(base)/Library/WechatPrivate/\(hash)/DB", "\(base)/Documents/\(hash)/DB", "\(base)/Documents/\(hash)"] {
+                    if (await statOf(rootScope, candidate + "/WCDB_Contact.sqlite")) != nil { dbDirRel = candidate; break }
+                }
+                guard let dbDirRel else { continue }
+                let dirEntries = await entries(rootScope, dbDirRel)
+                let msgFiles = dirEntries.filter { $0.name.hasPrefix("message_") && $0.name.hasSuffix(".sqlite") }
+                let tracked = dirEntries.filter { $0.name.hasPrefix("WCDB_Contact.sqlite") || $0.name.hasPrefix("message_") }
+                let latest = tracked.compactMap(\.modified).max() ?? Date(timeIntervalSince1970: 0)
+                result.append(AccountDir(containerRel: base,
+                                         dbDirRel: dbDirRel,
+                                         accountHash: hash,
+                                         messageFileCount: msgFiles.count,
+                                         lastModified: latest,
+                                         containerPath: dataApplicationRoot + "/" + base,
+                                         dbDirPath: dataApplicationRoot + "/" + dbDirRel))
+            }
         }
-        return dirs.sorted()
+        // 最近活跃在前
+        result.sort { $0.lastModified > $1.lastModified }
+        return result
     }
 
-    /// 只读快照所需的文件名单：WCDB_Contact.sqlite / message_* / 会话与联系人附属库（含 -wal/-shm）。
+    /// 只读快照需要的文件名：WCDB_Contact.sqlite / message_* / 会话与联系人附属库（含 -wal/-shm）。
     static func wantedDatabaseFile(_ name: String) -> Bool {
         let lower = name.lowercased()
         let isDB = lower.hasSuffix(".sqlite") || lower.hasSuffix(".sqlite-wal") || lower.hasSuffix(".sqlite-shm")
@@ -113,5 +127,12 @@ public enum WeChatDiscovery {
         guard isDB else { return false }
         let prefixes = ["WCDB_Contact.sqlite", "message_", "WCDB_Session.sqlite", "session", "OpenIMContact.sqlite"]
         return prefixes.contains { name.hasPrefix($0) }
+    }
+
+    /// 兼容旧调用：列出 Data/Application 下所有容器 UUID（为了诊断仍可用）。
+    public static func containerPaths(access: any ContainerAccess) async throws -> [String] {
+        let scope = try await access.grantScope(forPath: dataApplicationRoot)
+        defer { Task { await scope.close() } }
+        return await entries(scope, "").filter(\.isDirectory).map { dataApplicationRoot + "/" + $0.name }
     }
 }

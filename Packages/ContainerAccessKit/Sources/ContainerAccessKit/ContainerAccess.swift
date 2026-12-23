@@ -23,8 +23,10 @@ public struct ScopeEntry: Sendable, Hashable {
     public let name: String
     public let isDirectory: Bool
     public let size: UInt64
-    public init(name: String, isDirectory: Bool, size: UInt64) {
-        self.name = name; self.isDirectory = isDirectory; self.size = size
+    /// 修改时间（lstat 的 mtime；拿不到为 nil）。用于账号「最近活跃」排序。
+    public let modified: Date?
+    public init(name: String, isDirectory: Bool, size: UInt64, modified: Date? = nil) {
+        self.name = name; self.isDirectory = isDirectory; self.size = size; self.modified = modified
     }
 }
 

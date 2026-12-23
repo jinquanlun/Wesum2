@@ -355,7 +355,9 @@ public final class PosixScope: ContainerScope, @unchecked Sendable {
             let isDir = ok && (st.st_mode & S_IFMT) == S_IFDIR
             let (lrc, lst) = lstatPath(path)
             let isLink = lrc == 0 && (lst.st_mode & S_IFMT) == S_IFLNK
-            out.append(ScopeEntry(name: name, isDirectory: isDir || isLink, size: UInt64(max(0, st.st_size))))
+            let used = isLink ? lst : st
+            let mtime = Date(timeIntervalSince1970: TimeInterval(used.st_mtimespec.tv_sec) + TimeInterval(used.st_mtimespec.tv_nsec) / 1_000_000_000)
+            out.append(ScopeEntry(name: name, isDirectory: isDir || isLink, size: UInt64(max(0, st.st_size)), modified: mtime))
         }
         return out.sorted { a, b in
             if a.isDirectory != b.isDirectory { return a.isDirectory }
@@ -392,9 +394,10 @@ public final class PosixScope: ContainerScope, @unchecked Sendable {
         let p = full(relativePath)
         let (rc, st) = statPath(p)
         guard rc == 0 else { throw ContainerAccessError.io(p, errno) }
+        let mtime = Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec) + TimeInterval(st.st_mtimespec.tv_nsec) / 1_000_000_000)
         return ScopeEntry(name: (p as NSString).lastPathComponent,
                           isDirectory: (st.st_mode & S_IFMT) == S_IFDIR,
-                          size: UInt64(max(0, st.st_size)))
+                          size: UInt64(max(0, st.st_size)), modified: mtime)
     }
 
     public func close() async {
