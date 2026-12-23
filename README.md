@@ -3,6 +3,15 @@
 在旧版 **Wesum（WQSummary，v1.0.4）** 基础上重写：数据访问层从 `worse_query`（27.3 起被修补）换成
 `huami1314/splork`（基于 `lostfnm/hotd0g`）的 PhotosFileProvider 路线，其余解析、统计、AI 管线、UI 沿用。
 
+## 直接下载（无需编译）
+
+前往 [Releases](https://github.com/jinquanlun/Wesum2/releases/latest) 下载：
+
+- `Wesum-unsigned.ipa`（需自行签名）
+- `Wesum2.entitlements`（签名时要合并的两个 App Group + Siri）
+
+签名要求见下方「签名要求」。环境：iOS 17+；本次发布在 iOS 27.3.1 真机验证了数据访问链路。
+
 ## 功能
 
 - 直接读取 iOS 27.3+ 微信容器：`Library/WechatPrivate/<账号哈希>/DB/WCDB_Contact.sqlite` 与 `message_*.sqlite`（只读快照，含 `-wal`/`-shm`）
