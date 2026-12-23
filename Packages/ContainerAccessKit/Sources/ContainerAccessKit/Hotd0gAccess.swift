@@ -62,6 +62,27 @@ public final class Hotd0gContainerAccess: ContainerAccess, Sendable {
         get { diagBox.value }
     }
 
+    /// 是否已经「预热」过 VoiceShortcuts XPC（第一次 resolveBookmarkData 冷启动可能 >5 秒，
+    /// 而 shim 的 ReplyShapeResolve 超时是 5 秒、会返回 state=timeout 且无 error 键）。
+    private nonisolated(unsafe) static var warmed = false
+
+    /// 预热：先用对本 App 自己容器路径的 hd_grant 做若干次 resolveBookmarkData 往返，
+    /// 把 VoiceShortcuts.xpc 拉起来。这样后续 FPCarrier 里的 hd_grant(Mobile Documents)
+    /// （在 dispatch_once 里只做一次，失败就永久 no carrier）和 hd_photos_grant 能在超时内完成。
+    private func warmUpIfNeeded() {
+        if Self.warmed { return }
+        _ = hd_connect()
+        let own = ss_group_container(config.activeGroup) ?? ""
+        if !own.isEmpty {
+            for attempt in 0..<3 {
+                let r = asDict(hd_grant(own))
+                if (r["ok"] as? Bool) == true { break }
+                if attempt < 2 { usleep(300_000) }
+            }
+        }
+        Self.warmed = true
+    }
+
     // MARK: - ContainerAccess
 
     public func probe() async -> CapabilityReport {
@@ -75,6 +96,7 @@ public final class Hotd0gContainerAccess: ContainerAccess, Sendable {
         var lines: [String] = ["OS \(osStr)，策略 \(strategy.rawValue)"]
 
         hd_set_logger { line in /* 诊断日志由 shim 的 HDLogBox 收集 */ hdProbeLog.append(line ?? "") }
+        warmUpIfNeeded()
         let conn = asDict(hd_connect())
         lines.append("hd_connect ok=\(conn["ok"] as? Bool ?? false) control=\(conn["control"] ?? "?")")
         guard (conn["ok"] as? Bool) == true else {
@@ -92,7 +114,7 @@ public final class Hotd0gContainerAccess: ContainerAccess, Sendable {
             let g = asDict(hd_photos_grant(parent))
             let ok = g["ok"] as? Bool ?? false
             let w = access(parent, W_OK) == 0
-            lines.append("PhotosFileProvider grant(\(parent)): ok=\(ok) token=\(g["tokenClass"] ?? "-") W_OK=\(w)")
+            lines.append("PhotosFileProvider grant(\(parent)): ok=\(ok) token=\(g["tokenClass"] ?? "-") W_OK=\(w) state=\(g["state"] ?? "?") url=\(g["url"] ?? "-") urlMatches=\(g["urlMatches"] ?? "?") afterOpenError=\(g["afterOpenError"] ?? "?") error=\(g["error"] ?? "-")")
             lines.append("耗时 \(String(format: "%.0fms", Date().timeIntervalSince(started) * 1000))")
             diagBox.value = GrantDiagnostics(requestedPath: parent, resolvedPath: (g["url"] as? String) ?? "",
                                              tokenClass: (g["tokenClass"] as? String) ?? "none", route: "photos-direct",
@@ -127,6 +149,7 @@ public final class Hotd0gContainerAccess: ContainerAccess, Sendable {
         let started = Date()
         let canonical = Self.canonical(path)
         var lines: [String] = []
+        warmUpIfNeeded()
 
         // 0. 自愈：上次若停在 swap 中间，先恢复。
         let healed = selfHealIfNeeded()
@@ -137,17 +160,28 @@ public final class Hotd0gContainerAccess: ContainerAccess, Sendable {
         }
 
         // 1. 首选：PhotosFileProvider 直接授权（27.3+）
-        let g = asDict(hd_photos_grant(canonical))
+        //    先确保 XPC 连接已建立；首次 resolve 可能因 daemon 唤醒慢而超时，失败时重试。
+        var last = asDict(hd_photos_grant(canonical))
+        var attempts = 1
+        while (last["ok"] as? Bool) != true && attempts < 3 {
+            _ = hd_connect()
+            usleep(250_000)
+            last = asDict(hd_photos_grant(canonical))
+            attempts += 1
+        }
+        let g = last
+        // 完整诊断：state / url / urlMatches / afterOpenError / expectedPath / tokenClass
+        let detailLine = "photos-direct state=\(g["state"] ?? "?") ok=\(g["ok"] ?? "?") url=\(g["url"] ?? "-") urlMatches=\(g["urlMatches"] ?? "?") afterOpenError=\(g["afterOpenError"] ?? "?") beforeOpenError=\(g["beforeOpenError"] ?? "?") token=\(g["tokenClass"] ?? "-") expected=\(g["expectedPath"] ?? "-") error=\(g["error"] ?? "-") attempts=\(attempts)\n  raw=\(String(describing: g).prefix(1500))"
+        lines.append(detailLine)
         if (g["ok"] as? Bool) == true {
             let resolved = (g["url"] as? String) ?? canonical
             lines.append("photos-direct ok url=\(resolved) token=\(g["tokenClass"] ?? "-")")
             let scope = PosixScope(basePath: canonical, handle: nil, route: "photos-direct")
             diagBox.value = GrantDiagnostics(requestedPath: path, resolvedPath: resolved,
                                              tokenClass: (g["tokenClass"] as? String) ?? "none", route: "photos-direct",
-                                             attempts: 1, elapsed: Date().timeIntervalSince(started), log: lines)
+                                             attempts: attempts, elapsed: Date().timeIntervalSince(started), log: lines)
             return scope
         }
-        lines.append("photos-direct 失败: \(g["error"] ?? g["stage"] ?? "?")")
 
         // 2. 兜底：参数化 swap（实验路径，仅当调用方允许且备用组合法且为空）
         if config.allowContainerRootSwap, let spare = config.spareGroup, !spare.isEmpty {

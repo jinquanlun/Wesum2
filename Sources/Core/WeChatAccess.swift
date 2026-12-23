@@ -92,6 +92,9 @@ enum WeChatAccess {
 
         Task.detached {
             do {
+                // 先做一次 probe（内部会 hd_connect + 对 AppGroup 父目录授权），与真机 spike 的调用顺序一致；
+                // 首次 XPC resolve 可能较慢，预热后 Data/Application 的授权更稳。
+                _ = await access.probe()
                 let containers = try await WeChatDiscovery.containerPaths(access: access)
                 containersBox.set(containers)
                 let src = LiveWeChatDataSource(access: access, snapshotRoot: Access.snapshotRoot)
