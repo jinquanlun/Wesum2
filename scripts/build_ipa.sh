@@ -41,7 +41,8 @@ fi
 echo "[4/4] Packaging IPA -> $OUT_IPA"
 rm -rf "$ROOT_DIR/ipa"
 mkdir -p "$ROOT_DIR/ipa/Payload"
-cp -R "$APP_PATH" "$ROOT_DIR/ipa/Payload/Wesum.app"
+cp -R "$APP_PATH" "$ROOT_DIR/ipa/Payload/Wesum2.app"
+test -f "$ROOT_DIR/ipa/Payload/Wesum2.app/Wesum2" || { echo "Error: executable Payload/Wesum2.app/Wesum2 missing!" >&2; exit 1; }
 rm -f "$OUT_IPA"
 (cd "$ROOT_DIR/ipa" && zip -qry "$OUT_IPA" Payload)
 echo "Done! Built IPA:"
