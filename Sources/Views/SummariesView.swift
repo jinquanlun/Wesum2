@@ -55,6 +55,7 @@ struct SummariesView: View {
                 }
             }
             .navigationTitle("日报")
+            .settingsToolbarButton()
             .searchable(text: $searchText, prompt: "搜索群名、议题、资源或结论")
             .sheet(item: $activeRecord) { rec in
                 SummaryDetailSheet(record: rec)
@@ -97,6 +98,16 @@ struct SummariesView: View {
                 .font(.caption)
                 .foregroundStyle(WQTheme.textSecondary)
                 .multilineTextAlignment(.center)
+            Button("去会话页选择并分析") {
+                model.activeTab = 0
+            }
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8.5)
+            .background(WQTheme.brand)
+            .foregroundStyle(WQTheme.onAccent)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.top, 4)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 36)

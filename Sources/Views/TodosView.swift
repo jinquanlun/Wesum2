@@ -78,6 +78,8 @@ struct TodosView: View {
                 }
             }
             .navigationTitle("待办")
+            .settingsToolbarButton()
+            .sensoryFeedback(.selection, trigger: statusFilter)
             .searchable(text: $searchText, prompt: "搜索待办、责任人或来源群")
             .toolbar {
                 if !model.watchedChats.isEmpty {
@@ -150,17 +152,32 @@ struct TodosView: View {
         .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
     }
 
+    private var emptyTitle: String {
+        if model.todos.isEmpty { return "还没有提取过待办" }
+        return statusFilter == .open ? "待办已全部清空" : "暂无记录"
+    }
+
     private var emptyView: some View {
         VStack(spacing: 10) {
             Image(systemName: "checkmark.circle")
                 .font(.system(size: 30, weight: .light))
                 .foregroundStyle(WQTheme.accent)
-            Text(statusFilter == .open ? "待办已全部清空" : "暂无记录")
+            Text(emptyTitle)
                 .font(.subheadline.weight(.semibold))
             Text("在「会话」页一键分析，AI 会自动提取需要跟进的事项。")
                 .font(.caption)
                 .foregroundStyle(WQTheme.textSecondary)
                 .multilineTextAlignment(.center)
+            Button("去会话页分析") {
+                model.activeTab = 0
+            }
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8.5)
+            .background(WQTheme.brand)
+            .foregroundStyle(WQTheme.onAccent)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.top, 4)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 36)

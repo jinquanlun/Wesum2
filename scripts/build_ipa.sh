@@ -30,7 +30,12 @@ xcodebuild \
   -destination 'generic/platform=iOS' \
   -derivedDataPath "$ROOT_DIR/build" \
   CODE_SIGNING_ALLOWED=NO \
-  build | grep -E "error:|BUILD" || true
+  build | tee /tmp/xcodebuild.log | grep -E "error:|BUILD"
+BUILD_STATUS=${PIPESTATUS[0]}
+if [ "$BUILD_STATUS" -ne 0 ]; then
+  echo "xcodebuild FAILED (exit $BUILD_STATUS)!" >&2
+  exit "$BUILD_STATUS"
+fi
 
 APP_PATH="$ROOT_DIR/build/Build/Products/Release-iphoneos/Wesum2.app"
 if [ ! -d "$APP_PATH" ]; then
@@ -41,7 +46,12 @@ fi
 echo "[4/4] Packaging IPA -> $OUT_IPA"
 rm -rf "$ROOT_DIR/ipa"
 mkdir -p "$ROOT_DIR/ipa/Payload"
-cp -R "$APP_PATH" "$ROOT_DIR/ipa/Payload/Wesum.app"
+cp -R "$APP_PATH" "$ROOT_DIR/ipa/Payload/Wesum2.app"
+test -f "$ROOT_DIR/ipa/Payload/Wesum2.app/Wesum2" || { echo "Error: executable Payload/Wesum2.app/Wesum2 missing!" >&2; exit 1; }
+chmod 755 "$ROOT_DIR/ipa/Payload/Wesum2.app/Wesum2"
+ls -lh "$ROOT_DIR/ipa/Payload/Wesum2.app/Wesum2"
+file "$ROOT_DIR/ipa/Payload/Wesum2.app/Wesum2"
+plutil -p "$ROOT_DIR/ipa/Payload/Wesum2.app/Info.plist"
 rm -f "$OUT_IPA"
 (cd "$ROOT_DIR/ipa" && zip -qry "$OUT_IPA" Payload)
 echo "Done! Built IPA:"

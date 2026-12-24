@@ -1,13 +1,7 @@
 import SwiftUI
 
-enum InspirationsMode: String, CaseIterable {
-    case cards = "灵感本"
-    case qa = "AI 问答"
-}
-
 struct InspirationsView: View {
     @EnvironmentObject var model: AppModel
-    @State private var mode: InspirationsMode = .cards
     @State private var searchText = ""
     @State private var selectedCategory = "全部"
     @State private var starredOnly = false
@@ -40,40 +34,28 @@ struct InspirationsView: View {
             ZStack {
                 RexBackdrop()
 
-                VStack(spacing: 0) {
-                    modeSwitchRow
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                        .padding(.bottom, 6)
-
-                    if mode == .cards {
-                        cardsScrollView
-                            .searchable(text: $searchText, prompt: "搜索观点、链接或标签")
-                    } else {
-                        QAPanelView(scope: .global, allowScopeSwitching: true, onSaveInspiration: { model.saveInspiration($0) })
-                            .padding(.horizontal, 16)
-                            .padding(.top, 6)
-                    }
-                }
+                cardsScrollView
+                    .searchable(text: $searchText, prompt: "搜索观点、链接或标签")
             }
-            .navigationTitle(mode == .cards ? "灵感" : "AI 问答")
+            .navigationTitle("灵感")
+            .settingsToolbarButton()
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    if mode == .cards {
-                        Button {
-                            starredOnly.toggle()
-                        } label: {
-                            Image(systemName: starredOnly ? "star.fill" : "star")
-                                .foregroundStyle(starredOnly ? WQTheme.amber : .primary)
-                        }
-                        Button {
-                            showingNewNote = true
-                        } label: {
-                            Image(systemName: "plus")
-                        }
+                    Button {
+                        starredOnly.toggle()
+                    } label: {
+                        Image(systemName: starredOnly ? "star.fill" : "star")
+                            .foregroundStyle(starredOnly ? WQTheme.warning : .primary)
+                    }
+                    Button {
+                        showingNewNote = true
+                    } label: {
+                        Image(systemName: "plus")
                     }
                 }
             }
+            .sensoryFeedback(.selection, trigger: starredOnly)
+            .sensoryFeedback(.success, trigger: toastText)
             .sheet(isPresented: $showingNewNote) {
                 InspirationEditorSheet(card: nil, categories: Pipelines.inspirationCategories()) { card in
                     model.saveInspiration(card)
@@ -88,28 +70,6 @@ struct InspirationsView: View {
         .onAppear { model.reloadDerivedData() }
     }
 
-    private var modeSwitchRow: some View {
-        HStack(spacing: 4) {
-            ForEach(InspirationsMode.allCases, id: \.self) { m in
-                let active = (mode == m)
-                Button {
-                    withAnimation(.snappy(duration: 0.18)) { mode = m }
-                } label: {
-                    Text(m.rawValue)
-                        .font(.subheadline.weight(active ? .semibold : .regular))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
-                        .background(active ? WQTheme.cardBackground : .clear)
-                        .foregroundStyle(active ? .primary : WQTheme.textSecondary)
-                        .clipShape(RoundedRectangle(cornerRadius: 8.5, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(3)
-        .background(WQTheme.surfaceMuted)
-        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-    }
 
     private var cardsScrollView: some View {
         ScrollView {
@@ -117,11 +77,13 @@ struct InspirationsView: View {
                 categoryBar
 
                 if let toastText {
-                    Text(toastText)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(WQTheme.accent)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .rexCard(padding: 11, cornerRadius: 12)
+                    TopStatusBanner(text: toastText) {
+                        withAnimation(.snappy(duration: 0.2)) { self.toastText = nil }
+                    }
+                    .task(id: toastText) {
+                        try? await Task.sleep(for: .seconds(2.5))
+                        withAnimation(.snappy(duration: 0.2)) { self.toastText = nil }
+                    }
                 }
 
                 if filteredCards.isEmpty {
@@ -176,10 +138,32 @@ struct InspirationsView: View {
                 .foregroundStyle(WQTheme.textSecondary)
             Text("还没有灵感笔记")
                 .font(.subheadline.weight(.semibold))
-            Text("在「会话」页一键分析，精彩洞见与分享链接会自动沉淀于此；也可以点右上角 + 手动记录。")
+            Text("在「会话」页一键分析，精彩洞见与分享链接会自动沉淀于此；也可以直接手动记录。")
                 .font(.caption)
                 .foregroundStyle(WQTheme.textSecondary)
                 .multilineTextAlignment(.center)
+            HStack(spacing: 10) {
+                Button("去会话页分析") {
+                    model.activeTab = 0
+                }
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(WQTheme.brand)
+                .foregroundStyle(WQTheme.onAccent)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                Button("记录灵感") {
+                    showingNewNote = true
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(WQTheme.surfaceMuted)
+                .foregroundStyle(.primary)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .padding(.top, 4)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 36)

@@ -17,24 +17,24 @@ struct WQSummaryApp: App {
                     .tag(0)
                     .tabItem { Label("会话", systemImage: "bubble.left.and.bubble.right") }
 
-                TodosView()
+                QATabView()
                     .tag(1)
+                    .tabItem { Label("问答", systemImage: "sparkles") }
+
+                TodosView()
+                    .tag(2)
                     .badge(model.openTodoCount)
                     .tabItem { Label("待办", systemImage: "checklist") }
-
-                InspirationsView()
-                    .tag(2)
-                    .tabItem { Label("灵感", systemImage: "lightbulb") }
 
                 SummariesView()
                     .tag(3)
                     .tabItem { Label("日报", systemImage: "doc.text") }
 
-                SettingsView()
+                InspirationsView()
                     .tag(4)
-                    .tabItem { Label("设置", systemImage: "gearshape") }
+                    .tabItem { Label("灵感", systemImage: "lightbulb") }
             }
-            .tint(WQTheme.accent)
+            .tint(WQTheme.brand)
             .preferredColorScheme(appearance.colorScheme)
             .environmentObject(model)
             .task {

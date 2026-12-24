@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B08C37AD2C138F78D384947F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1BE0E512F0DADBD54C3042FC /* Assets.xcassets */; };
+		E7894060089693A11DCD823C /* MinimalChatRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E54DFCC97E631635C1A3F93 /* MinimalChatRow.swift */; };
+		77A43F96A88D286753D1FF3B /* UnifiedAnalysisSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE8782628882D186CD9C0B2 /* UnifiedAnalysisSheet.swift */; };
+		C6FBD641A55BCEA30DA337A0 /* ChatWorkspaceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50BC87ABC90C8CBE0AD5F77A /* ChatWorkspaceSheet.swift */; };
+		70BCC2764AF2E7C764E558F1 /* ChatEditSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8518A3CDA6EC7EBB831ED5C5 /* ChatEditSheet.swift */; };
+		926949F4B7793CBC5C98E2F1 /* ChatsConfigSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9EEFE518514F046E1A77332 /* ChatsConfigSheet.swift */; };
 		13EFF8534418D5256987F500 /* WeChatData in Frameworks */ = {isa = PBXBuildFile; productRef = C5457A9614B6C88523931304 /* WeChatData */; };
 		17F509A3874569316039C7B7 /* DiagnosticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35584047BB4DED9B4D7F287 /* DiagnosticsView.swift */; };
 		3550B0ACD9C3D1A990206BF7 /* CHotd0g in Frameworks */ = {isa = PBXBuildFile; productRef = D202E930B9E50EC031A75C99 /* CHotd0g */; };
@@ -32,6 +38,12 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		1BE0E512F0DADBD54C3042FC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		7E54DFCC97E631635C1A3F93 /* MinimalChatRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Chats/MinimalChatRow.swift"; sourceTree = "<group>"; };
+		DDE8782628882D186CD9C0B2 /* UnifiedAnalysisSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Chats/UnifiedAnalysisSheet.swift"; sourceTree = "<group>"; };
+		50BC87ABC90C8CBE0AD5F77A /* ChatWorkspaceSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Chats/ChatWorkspaceSheet.swift"; sourceTree = "<group>"; };
+		8518A3CDA6EC7EBB831ED5C5 /* ChatEditSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Chats/ChatEditSheet.swift"; sourceTree = "<group>"; };
+		C9EEFE518514F046E1A77332 /* ChatsConfigSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Chats/ChatsConfigSheet.swift"; sourceTree = "<group>"; };
 		0278B6DB2B4391BEA1F292AC /* ChatRepo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatRepo.swift; sourceTree = "<group>"; };
 		1647F52E7624DDFF83DA5774 /* ChatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatsView.swift; sourceTree = "<group>"; };
 		194FA95495CF9D47CEC92995 /* ContainerAccessKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ContainerAccessKit; path = Packages/ContainerAccessKit; sourceTree = SOURCE_ROOT; };
@@ -91,6 +103,7 @@
 				3B2100992B7C233087F1E218 /* App */,
 				25E6DBB0FC08ADE878E67138 /* Core */,
 				62BD33C5F7CAAA7FDE8CA746 /* Views */,
+				1BE0E512F0DADBD54C3042FC /* Assets.xcassets */,
 			);
 			path = Sources;
 			sourceTree = "<group>";
@@ -134,6 +147,11 @@
 			isa = PBXGroup;
 			children = (
 				1647F52E7624DDFF83DA5774 /* ChatsView.swift */,
+				7E54DFCC97E631635C1A3F93 /* MinimalChatRow.swift */,
+				DDE8782628882D186CD9C0B2 /* UnifiedAnalysisSheet.swift */,
+				50BC87ABC90C8CBE0AD5F77A /* ChatWorkspaceSheet.swift */,
+				8518A3CDA6EC7EBB831ED5C5 /* ChatEditSheet.swift */,
+				C9EEFE518514F046E1A77332 /* ChatsConfigSheet.swift */,
 				C35584047BB4DED9B4D7F287 /* DiagnosticsView.swift */,
 				7B86D252DE5066E5094B29A2 /* InspirationsView.swift */,
 				A2EB635B5372660C4046FAF4 /* QAView.swift */,
@@ -224,6 +242,11 @@
 				AC2FEEA7F5AF62C4A1D45179 /* AppModel.swift in Sources */,
 				BAA340683F47F684687652CD /* ChatRepo.swift in Sources */,
 				810D11D83BAE39C147BCB292 /* ChatsView.swift in Sources */,
+				E7894060089693A11DCD823C /* MinimalChatRow.swift in Sources */,
+				77A43F96A88D286753D1FF3B /* UnifiedAnalysisSheet.swift in Sources */,
+				C6FBD641A55BCEA30DA337A0 /* ChatWorkspaceSheet.swift in Sources */,
+				70BCC2764AF2E7C764E558F1 /* ChatEditSheet.swift in Sources */,
+				926949F4B7793CBC5C98E2F1 /* ChatsConfigSheet.swift in Sources */,
 				ACFED6569714B545A954DD8D /* DeepSeek.swift in Sources */,
 				17F509A3874569316039C7B7 /* DiagnosticsView.swift in Sources */,
 				9D379A46648756497C83935D /* ImageOCR.swift in Sources */,
@@ -249,7 +272,7 @@
 		4794F3DA7AD7A6ED9D36FB4A /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Wesum2.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
@@ -346,7 +369,7 @@
 		CD3F6C8A8FBBE7FAC5E73D98 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Wesum2.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
