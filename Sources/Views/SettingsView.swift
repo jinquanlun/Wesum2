@@ -3,6 +3,8 @@ import UniformTypeIdentifiers
 import UserNotifications
 
 struct SettingsView: View {
+    var isPresentedAsSheet: Bool = false
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var model: AppModel
     @AppStorage("appAppearance") private var appAppearanceRaw = AppAppearance.system.rawValue
     @AppStorage("autoNotifyTodos") private var autoNotifyTodos = true
@@ -21,14 +23,18 @@ struct SettingsView: View {
     @State private var wcStatus: WeChatAccess.Status?
     @State private var selectedAccountID = UserDefaults.standard.string(forKey: WeChatAccess.selectedAccountKey) ?? ""
     @State private var notifStatusText = "检查中…"
+    @State private var statusIsError = false
+    @State private var statusToken = 0
+    @State private var confirmClearSnapshot = false
+    @State private var confirmClearAnalysis = false
+    @State private var pendingDeleteProfile: LLMProfile?
 
     private var activeProfile: LLMProfile {
         profiles.first(where: { $0.id == activeProfileID }) ?? profiles[0]
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
+        Form {
                 // 1. Appearance (White+Green / Black+Green)
                 Section("外观风格") {
                     Picker("主题模式", selection: $appAppearanceRaw) {
@@ -51,7 +57,7 @@ struct SettingsView: View {
                             Button {
                                 activeProfileID = profile.id
                                 LLMConfigStore.setActiveProfileID(profile.id)
-                                status = "已切换当前模型：\(profile.name)（\(profile.model)）"
+                                showStatus("已切换当前模型：\(profile.name)（\(profile.model)）")
                             } label: {
                                 HStack(spacing: 10) {
                                     Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
@@ -94,8 +100,7 @@ struct SettingsView: View {
                         .swipeActions(edge: .trailing) {
                             if profiles.count > 1 {
                                 Button("删除", role: .destructive) {
-                                    LLMConfigStore.delete(id: profile.id)
-                                    reloadProfiles()
+                                    pendingDeleteProfile = profile
                                 }
                             }
                         }
@@ -127,8 +132,12 @@ struct SettingsView: View {
                 Section("微信数据（直接读取，无需导出）") {
                     if let wcStatus {
                         if wcStatus.buildPatched {
-                            Text("系统版本 \(wcStatus.buildString) 已修补 worse_query，无法直接访问微信容器。请用「导入文件」的备用方式。")
-                                .foregroundStyle(WQTheme.coral).font(.caption)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("当前系统版本（\(wcStatus.buildString)）暂不支持默认直读通道")
+                                    .foregroundStyle(WQTheme.danger).font(.caption.weight(.medium))
+                                Text("可先打开下方「诊断 / 自检」查看连接状态，或使用「手动导入文件」继续生成日报。")
+                                    .foregroundStyle(.secondary).font(.caption)
+                            }
                         } else if wcStatus.appGroup == nil {
                             Text("签名缺少 App Group（build \(wcStatus.buildString)）。请用 AltStore/SideStore/Impactor 重新签名安装。")
                                 .foregroundStyle(WQTheme.coral).font(.caption)
@@ -161,10 +170,7 @@ struct SettingsView: View {
                          : "还没有数据")
                         .font(.caption).foregroundStyle(.secondary)
                     Button("清除微信本地副本", role: .destructive) {
-                        Snapshot.clear()
-                        model.chats = []
-                        model.selected = []
-                        status = "已清除微信副本（待办/灵感/摘要保留）"
+                        confirmClearSnapshot = true
                     }
                 }
 
@@ -212,14 +218,7 @@ struct SettingsView: View {
                         }
                     }
                     Button("清空已生成的待办 / 灵感 / 总结与水位线", role: .destructive) {
-                        do {
-                            try LocalStore.shared.clearAnalysisData(includeWatermarks: true)
-                            model.reloadDerivedData()
-                            model.reloadChats()
-                            status = "已清空全部历史分析记录"
-                        } catch {
-                            status = error.localizedDescription
-                        }
+                        confirmClearAnalysis = true
                     }
                 }
 
@@ -231,15 +230,81 @@ struct SettingsView: View {
                     }
                     if !diag.isEmpty {
                         Text(diag).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                        Button("复制诊断") { UIPasteboard.general.string = diag; status = "已复制" }
+                        Button("复制诊断") { UIPasteboard.general.string = diag; showStatus("已复制诊断信息") }
                     }
                 }
 
-                if !status.isEmpty {
-                    Section { Text(status).foregroundStyle(.secondary) }
-                }
             }
             .navigationTitle("设置")
+            .toolbar {
+                if isPresentedAsSheet {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("完成") { dismiss() }
+                            .fontWeight(.semibold)
+                    }
+                }
+            }
+            .safeAreaInset(edge: .top) {
+                if !status.isEmpty {
+                    TopStatusBanner(text: status, isError: statusIsError) {
+                        withAnimation(.snappy(duration: 0.2)) { status = "" }
+                    }
+                }
+            }
+            .confirmationDialog("清除微信本地副本？", isPresented: $confirmClearSnapshot, titleVisibility: .visible) {
+                Button("清除副本", role: .destructive) {
+                    Snapshot.clear()
+                    model.chats = []
+                    model.selected = []
+                    showStatus("已清除微信副本（待办、灵感与日报仍保留）")
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("将移除本机临时读取的微信数据库副本及当前勾选状态；已生成的待办、灵感与日报不受影响。")
+            }
+            .confirmationDialog("清空全部历史分析记录？", isPresented: $confirmClearAnalysis, titleVisibility: .visible) {
+                Button("确认清空", role: .destructive) {
+                    do {
+                        try LocalStore.shared.clearAnalysisData(includeWatermarks: true)
+                        model.reloadDerivedData()
+                        model.reloadChats()
+                        showStatus("已清空全部历史分析记录与增量水位线")
+                    } catch {
+                        showStatus(error.localizedDescription, isError: true)
+                    }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("此操作不可撤销，会删除所有已生成的待办、灵感、群聊日报及增量分析进度。")
+            }
+            .confirmationDialog(
+                "删除模型配置「\(pendingDeleteProfile?.name ?? "")」？",
+                isPresented: Binding(get: { pendingDeleteProfile != nil }, set: { if !$0 { pendingDeleteProfile = nil } }),
+                titleVisibility: .visible
+            ) {
+                Button("删除配置", role: .destructive) {
+                    if let target = pendingDeleteProfile {
+                        LLMConfigStore.delete(id: target.id)
+                        reloadProfiles()
+                        showStatus("已删除模型配置「\(target.name)」")
+                    }
+                    pendingDeleteProfile = nil
+                }
+                Button("取消", role: .cancel) { pendingDeleteProfile = nil }
+            } message: {
+                Text("删除后需重新填写 API 地址与密钥才能恢复该配置。")
+            }
+            .onChange(of: status) { _, newVal in
+                guard !newVal.isEmpty else { return }
+                let captured = statusToken
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(3.2))
+                    if statusToken == captured {
+                        withAnimation(.snappy(duration: 0.2)) { status = "" }
+                    }
+                }
+            }
+            .sensoryFeedback(.success, trigger: statusToken)
             .sheet(item: $editingProfile) { profile in
                 LLMProfileEditorSheet(
                     existing: profile,
@@ -248,7 +313,7 @@ struct SettingsView: View {
                         LLMConfigStore.upsert(updated, apiKey: key)
                         if setActive { LLMConfigStore.setActiveProfileID(updated.id) }
                         reloadProfiles()
-                        status = "已保存模型配置「\(updated.name)」"
+                        showStatus("已保存模型配置「\(updated.name)」")
                     },
                     onDelete: {
                         LLMConfigStore.delete(id: profile.id)
@@ -264,7 +329,7 @@ struct SettingsView: View {
                         LLMConfigStore.upsert(created, apiKey: key)
                         if setActive { LLMConfigStore.setActiveProfileID(created.id) }
                         reloadProfiles()
-                        status = "已添加模型配置「\(created.name)」"
+                        showStatus("已添加模型配置「\(created.name)」")
                     },
                     onDelete: {}
                 )
@@ -287,15 +352,22 @@ struct SettingsView: View {
                 case .success(let urls):
                     do {
                         let n = try Snapshot.importFiles(urls)
-                        status = "已导入 \(n) 个文件"
+                        showStatus("已导入 \(n) 个文件")
                         model.reloadChats()
                     } catch {
-                        status = error.localizedDescription
+                        showStatus(error.localizedDescription, isError: true)
                     }
                 case .failure(let error):
-                    status = error.localizedDescription
+                    showStatus(error.localizedDescription, isError: true)
                 }
             }
+    }
+
+    private func showStatus(_ message: String, isError: Bool = false) {
+        statusIsError = isError
+        statusToken += 1
+        withAnimation(.snappy(duration: 0.2)) {
+            status = message
         }
     }
 
@@ -415,7 +487,7 @@ struct LLMProfileEditorSheet: View {
                                             .font(.caption.weight(.bold))
                                             .foregroundStyle(.primary)
                                         Text(preset.defaultModel.isEmpty ? "自定义" : preset.defaultModel)
-                                            .font(.system(size: 10))
+                                            .font(.caption2)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)
                                     }

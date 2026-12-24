@@ -28,30 +28,40 @@ enum WQTheme {
         })
     }
 
-    /// Signature WeChat / Fomo Green — the ONLY primary brand color.
-    static let accent = dynamic(
+    /// Primary brand color — WeChat / Fomo Green.
+    static let brand = dynamic(
         light: UIColor(red: 0.027, green: 0.757, blue: 0.376, alpha: 1),   // #07C160
         dark: UIColor(red: 0.098, green: 0.831, blue: 0.431, alpha: 1)     // #19D46E
     )
 
-    static let accentBlue = accent
-    static let emerald = accent
-    static let teal = dynamic(
+    /// Semantic status tokens (prefer these in new code).
+    static let success = brand
+    static let info = dynamic(
         light: UIColor(red: 0.055, green: 0.580, blue: 0.430, alpha: 1),
         dark: UIColor(red: 0.160, green: 0.760, blue: 0.580, alpha: 1)
     )
-    static let violet = teal
-
-    /// Semantic accents — used with extreme restraint.
-    static let amber = dynamic(
+    static let warning = dynamic(
         light: UIColor(red: 0.855, green: 0.553, blue: 0.043, alpha: 1),
         dark: UIColor(red: 0.960, green: 0.686, blue: 0.180, alpha: 1)
     )
-    static let coral = dynamic(
+    static let danger = dynamic(
         light: UIColor(red: 0.867, green: 0.235, blue: 0.235, alpha: 1),
         dark: UIColor(red: 0.953, green: 0.345, blue: 0.345, alpha: 1)
     )
-    static let pink = coral
+
+    /// Backwards-compatible aliases (avoid misleading color names in new views).
+    static let accent = brand
+    @available(*, deprecated, renamed: "brand")
+    static let accentBlue = brand
+    @available(*, deprecated, renamed: "success")
+    static let emerald = brand
+    static let teal = info
+    @available(*, deprecated, renamed: "info")
+    static let violet = info
+    static let amber = warning
+    static let coral = danger
+    @available(*, deprecated, renamed: "danger")
+    static let pink = danger
 
     /// Pure crisp surfaces: WeChat light gray (#F6F7F7) / True OLED black (#000000)
     static var pageBackground: Color {
@@ -261,10 +271,10 @@ struct RexBadge: View {
         HStack(spacing: 3) {
             if let icon {
                 Image(systemName: icon)
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
             }
             Text(text)
-                .font(.system(size: 11, weight: .medium))
+                .font(.caption2.weight(.medium))
                 .lineLimit(1)
         }
         .padding(.horizontal, 7.5)
@@ -406,5 +416,76 @@ struct MarkdownBlocksView: View {
     private func inlineMarkdown(_ s: String) -> AttributedString {
         (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(s)
+    }
+}
+
+
+// MARK: - Shared Feedback Banner & Settings Entry
+
+struct TopStatusBanner: View {
+    let text: String
+    var isError: Bool = false
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                .font(.subheadline)
+                .foregroundStyle(isError ? WQTheme.danger : WQTheme.success)
+            Text(text)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .lineLimit(3)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(WQTheme.textSecondary)
+                    .padding(4)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关闭提示")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(WQTheme.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder((isError ? WQTheme.danger : WQTheme.success).opacity(0.28), lineWidth: 0.8)
+        )
+        .shadow(color: Color.black.opacity(0.08), radius: 10, x: 0, y: 4)
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+}
+
+struct SettingsToolbarModifier: ViewModifier {
+    @State private var showSettings = false
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("打开设置")
+                }
+            }
+            .sheet(isPresented: $showSettings) {
+                NavigationStack {
+                    SettingsView(isPresentedAsSheet: true)
+                }
+            }
+    }
+}
+
+extension View {
+    func settingsToolbarButton() -> some View {
+        modifier(SettingsToolbarModifier())
     }
 }

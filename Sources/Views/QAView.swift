@@ -1,5 +1,28 @@
 import SwiftUI
 
+
+/// First-class top-level tab for global / watched / single-chat AI Q&A.
+struct QATabView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                RexBackdrop()
+                QAPanelView(
+                    scope: .global,
+                    allowScopeSwitching: true,
+                    onSaveInspiration: { model.saveInspiration($0) }
+                )
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+            }
+            .navigationTitle("问答")
+            .settingsToolbarButton()
+        }
+    }
+}
+
 struct QAMessage: Identifiable {
     enum Role { case user, assistant }
     let id = UUID()
@@ -35,6 +58,7 @@ struct QAPanelView: View {
     @State private var input = ""
     @State private var asking = false
     @State private var errorText: String?
+    @State private var lastQuestion: String?
     @State private var savedCardIDs: Set<UUID> = []
     @State private var copiedID: UUID?
     @State private var expandedCitations: Set<UUID> = []
@@ -137,13 +161,23 @@ struct QAPanelView: View {
                         }
 
                         if let errorText {
-                            Text(errorText)
-                                .font(.caption)
-                                .foregroundStyle(WQTheme.coral)
-                                .padding(12)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(WQTheme.coral.opacity(0.08))
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(errorText)
+                                    .font(.caption)
+                                    .foregroundStyle(WQTheme.danger)
+                                if let q = lastQuestion, !asking {
+                                    Button("重试上一问") {
+                                        Task { await ask(preset: q) }
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(WQTheme.brand)
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(WQTheme.danger.opacity(0.08))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                     }
                     .padding(.vertical, 6)
@@ -163,6 +197,7 @@ struct QAPanelView: View {
 
             composerBar
         }
+        .sensoryFeedback(.success, trigger: savedCardIDs.count)
         .sheet(isPresented: $showingChatPicker) {
             QAChatPickerSheet(chats: preferredChats, selectedID: pickedChat?.id) { chosen in
                 pickedChat = chosen
@@ -196,7 +231,7 @@ struct QAPanelView: View {
                                 }
                                 if m == .single {
                                     Image(systemName: "chevron.down")
-                                        .font(.system(size: 9, weight: .semibold))
+                                        .font(.system(size: 11, weight: .semibold))
                                 }
                             }
                             .font(.caption.weight(active ? .semibold : .regular))
@@ -231,6 +266,7 @@ struct QAPanelView: View {
                             withAnimation {
                                 messages.removeAll()
                                 errorText = nil
+        lastQuestion = question
                             }
                         }
                         .font(.caption)
@@ -357,7 +393,7 @@ struct QAPanelView: View {
                                 Text("参考来源 (\(msg.citations.count))")
                                     .font(.caption2.weight(.medium))
                                 Image(systemName: isOpen ? "chevron.up" : "chevron.down")
-                                    .font(.system(size: 9))
+                                    .font(.system(size: 11))
                             }
                             .foregroundStyle(WQTheme.textSecondary)
                         }
