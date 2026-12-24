@@ -52,21 +52,31 @@ enum QAKeywordExtractor {
 
 // MARK: - Q&A Models
 
-struct QACitation: Identifiable, Hashable {
-    let id = UUID()
+struct QACitation: Identifiable, Hashable, Codable, Sendable {
+    var id: UUID
+    let chatID: String
     let chatName: String
     let sender: String
     let quote: String
     let time: Date?
+
+    init(id: UUID = UUID(), chatID: String = "", chatName: String, sender: String, quote: String, time: Date?) {
+        self.id = id
+        self.chatID = chatID
+        self.chatName = chatName
+        self.sender = sender
+        self.quote = quote
+        self.time = time
+    }
 }
 
-struct QAAnswer {
+struct QAAnswer: Sendable {
     let text: String
     let citations: [QACitation]
     let suggestedTitle: String?
 }
 
-enum QAScope: Equatable {
+enum QAScope: Equatable, Sendable {
     case global
     case watched([ChatItem])
     case chat(ChatItem)
@@ -74,6 +84,14 @@ enum QAScope: Equatable {
     var chatID: String? {
         if case .chat(let c) = self { return c.id }
         return nil
+    }
+
+    var scopeKind: String {
+        switch self {
+        case .global: return "global"
+        case .watched: return "watched"
+        case .chat: return "single"
+        }
     }
 
     var allowedChatIDs: Set<String>? {
@@ -86,8 +104,8 @@ enum QAScope: Equatable {
 
     var displayLabel: String {
         switch self {
-        case .global: return "全部已缓存会话"
-        case .watched(let list): return "仅重点关注 (\(list.count))"
+        case .global: return "全部群聊"
+        case .watched(let list): return "重点关注 (\(list.count))"
         case .chat(let c): return c.name
         }
     }
@@ -138,29 +156,74 @@ enum QAEngine {
         return QAScopeStats(cachedMessages: msgCount, summaries: sumCount, inspirations: inspCount)
     }
 
+    /// Silently loads recent 30 days for uncached chats in scope so the user never sees a "0 cached" dead end.
+    private static func ensureIndexedOnDemand(scope: QAScope,
+                                              chats: [ChatItem],
+                                              onStage: (@Sendable (String) -> Void)?) {
+        let stats = scopeStats(scope: scope)
+        if stats.cachedMessages > 0 { return }
+
+        let targets: [ChatItem]
+        switch scope {
+        case .chat(let c):
+            targets = [c]
+        case .watched(let list):
+            targets = Array(list.prefix(6))
+        case .global:
+            let watched = chats.filter { $0.watched && !$0.hidden }
+            targets = Array((watched.isEmpty ? chats.filter { !$0.hidden } : watched).prefix(6))
+        }
+        guard !targets.isEmpty else { return }
+
+        if !Snapshot.exists {
+            onStage?("正在连接微信记录…")
+            try? Snapshot.ensureAvailable()
+        }
+        guard Snapshot.exists else { return }
+
+        let since = Date().addingTimeInterval(-30 * 86_400)
+        for target in targets {
+            onStage?("正在读取「\(target.name)」近期记录…")
+            _ = try? ChatRepo.messages(
+                for: target,
+                since: since,
+                until: nil,
+                limitLatest: 220,
+                forLLM: false,
+                cacheLoaded: true
+            )
+        }
+    }
+
     static func ask(question: String,
                     scope: QAScope,
                     chats: [ChatItem],
                     history: [(role: String, content: String)] = [],
-                    client: DeepSeekClient) async throws -> QAAnswer {
+                    client: DeepSeekClient,
+                    onStage: (@Sendable (String) -> Void)? = nil) async throws -> QAAnswer {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw AppError.api("问题不能为空") }
 
-        // Combine current question + previous user question for retrieval on follow-up turns
-        let retrievalQuery = ([history.last(where: { $0.role == "user" })?.content, trimmed])
-            .compactMap { $0 }
-            .joined(separator: " ")
+        let (context, citations) = await Task.detached(priority: .userInitiated) { () -> (String, [QACitation]) in
+            ensureIndexedOnDemand(scope: scope, chats: chats, onStage: onStage)
+            onStage?("正在检索相关对话与日报…")
+            let retrievalQuery = ([history.last(where: { $0.role == "user" })?.content, trimmed])
+                .compactMap { $0 }
+                .joined(separator: " ")
+            return buildContext(question: retrievalQuery, scope: scope, chats: chats)
+        }.value
 
-        let (context, citations) = buildContext(question: retrievalQuery, scope: scope, chats: chats)
         guard !context.isEmpty else {
             return QAAnswer(
-                text: "当前范围「\(scope.displayLabel)」的本地缓存里还没有找到可用资料。你可以先切到其他范围，或在「会话」页打开/分析一次对应的群聊来建立本地缓存。",
+                text: "暂时没有读到「\(scope.displayLabel)」的可用记录。你可以点右上角同步微信，或在「群聊」里打开一次对应群聊后再问。",
                 citations: [], suggestedTitle: nil
             )
         }
 
+        onStage?("已命中 \(citations.count) 条相关来源，正在组织回答…")
+
         let system = """
-        你是基于用户本地微信聊天缓存的问答助手。只依据下面提供的「本地资料」回答，严禁编造资料外的事实；资料不足时请如实说明，不要猜测。
+        你是基于用户本地微信聊天记录的问答助手。只依据下面提供的「本地资料」回答，严禁编造资料外的事实；资料不足时请如实说明，不要猜测。
         回答规范：先给直接结论，再用清晰的分条要点补充细节（点出是谁说的、大致时间）；字符串内若需要引号请用中文引号“”代替英文引号以免破坏 JSON。
         只输出一个合法 JSON 对象：{"answer":"回答正文（可用\\n换行，可用 - 分条）","suggested_title":"如果这个回答有长期收藏价值，给一个<=20字的标题；否则空字符串"}
         """
@@ -196,12 +259,12 @@ enum QAEngine {
         var seenLines: Set<String> = []
         var usedChars = 0
 
-        func addLine(_ s: String, chatName: String, sender: String, quote: String, time: Date?) {
+        func addLine(_ s: String, chatID: String, chatName: String, sender: String, quote: String, time: Date?) {
             guard usedChars < maxContextChars, seenLines.insert(s).inserted else { return }
             lines.append(s)
             usedChars += s.count
             if citations.count < 8 {
-                citations.append(QACitation(chatName: chatName, sender: sender, quote: String(quote.prefix(160)), time: time))
+                citations.append(QACitation(chatID: chatID, chatName: chatName, sender: sender, quote: String(quote.prefix(160)), time: time))
             }
         }
 
@@ -221,7 +284,7 @@ enum QAEngine {
             for hit in rawHits.sorted(by: { $0.msg.time > $1.msg.time }).prefix(110) {
                 let cname = chatNames[hit.chatID] ?? "未知会话"
                 addLine("[\(cname) · \(hit.msg.sender) · \(formatted(hit.msg.time))] \(hit.msg.text)",
-                        chatName: cname, sender: hit.msg.sender, quote: hit.msg.text, time: hit.msg.time)
+                        chatID: hit.chatID, chatName: cname, sender: hit.msg.sender, quote: hit.msg.text, time: hit.msg.time)
                 rawHitCount += 1
             }
         }
@@ -237,7 +300,6 @@ enum QAEngine {
             return keywords.contains { haystack.localizedCaseInsensitiveContains($0) }
         }
         if matchedSummaries.isEmpty {
-            // Broad question fallback: include most recent summaries in scope
             matchedSummaries = Array(allSummaries.prefix(5))
         }
         for rec in matchedSummaries.prefix(6) {
@@ -245,7 +307,7 @@ enum QAEngine {
             let topicSnippets = (rec.digest?.topics.prefix(3).map { "\($0.title)：\($0.detail.prefix(80))" } ?? []).joined(separator: "；")
             let body = topicSnippets.isEmpty ? headline : "\(headline)（\(topicSnippets)）"
             addLine("[\(rec.chatName) · 群日报 · \(rec.windowLabel)] \(body)",
-                    chatName: rec.chatName, sender: "历史日报", quote: headline, time: rec.createdAt)
+                    chatID: rec.chatID, chatName: rec.chatName, sender: "历史日报", quote: headline, time: rec.rangeEnd ?? rec.createdAt)
         }
 
         // 3. Relevant (or recent fallback) saved inspirations
@@ -263,7 +325,7 @@ enum QAEngine {
         }
         for card in matchedCards.prefix(5) {
             addLine("[\(card.chatName) · 灵感笔记] \(card.title)：\(card.content)",
-                    chatName: card.chatName, sender: "灵感笔记", quote: "\(card.title)：\(card.content)", time: card.msgTime ?? card.createdAt)
+                    chatID: card.chatID, chatName: card.chatName, sender: "灵感笔记", quote: "\(card.title)：\(card.content)", time: card.msgTime ?? card.createdAt)
         }
 
         // 4. Recent message fallback when broad question had no keyword hits
@@ -275,14 +337,15 @@ enum QAEngine {
             case .watched(let list):
                 fallbackChats = Array(list.prefix(4))
             case .global:
-                fallbackChats = Array(chats.filter { $0.cachedMessageCount > 0 }.prefix(4))
+                let cachedCounts = LocalStore.shared.cachedMessageCounts(accountID: accountKey)
+                fallbackChats = Array(chats.filter { (cachedCounts[$0.id] ?? 0) > 0 || $0.cachedMessageCount > 0 }.prefix(4))
             }
             let perChatLimit = max(30, 120 / max(1, fallbackChats.count))
             for chat in fallbackChats {
                 let recent = LocalStore.shared.loadCachedMessages(accountID: accountKey, chatID: chat.id, limitLatest: perChatLimit)
                 for m in recent.sorted(by: { $0.time > $1.time }) {
                     addLine("[\(chat.name) · \(m.sender) · \(formatted(m.time))] \(m.text)",
-                            chatName: chat.name, sender: m.sender, quote: m.text, time: m.time)
+                            chatID: chat.id, chatName: chat.name, sender: m.sender, quote: m.text, time: m.time)
                 }
             }
         }

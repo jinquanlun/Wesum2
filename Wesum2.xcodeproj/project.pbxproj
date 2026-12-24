@@ -29,6 +29,7 @@
 		E6F644D4AE095E04072A5EEE /* WeChatAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDD481660A6439C09BAA1675 /* WeChatAccess.swift */; };
 		E9041C46EFA07CAA63F52179 /* Pipelines.swift in Sources */ = {isa = PBXBuildFile; fileRef = A734FD6A8469AAE75A5D9958 /* Pipelines.swift */; };
 		FF164937524D9B06EF21A2D7 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 543718ECDA747ADE065FF9B9 /* Theme.swift */; };
+		A1B2C3D4E5F60718293A4B5C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B1C2D3E4F5061728394A5B6C /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -54,6 +55,7 @@
 		DDBF0C35888D9FE3E8523EF0 /* LocalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalStore.swift; sourceTree = "<group>"; };
 		F33B61BB6256C1CDCEE0C5A9 /* TodosView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodosView.swift; sourceTree = "<group>"; };
 		FB63DCEB839BEB57013DB51B /* DeepSeek.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepSeek.swift; sourceTree = "<group>"; };
+		B1C2D3E4F5061728394A5B6C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -89,6 +91,7 @@
 			children = (
 				5720EAD1AA3422507054ABD6 /* AI */,
 				3B2100992B7C233087F1E218 /* App */,
+				B1C2D3E4F5061728394A5B6C /* Assets.xcassets */,
 				25E6DBB0FC08ADE878E67138 /* Core */,
 				62BD33C5F7CAAA7FDE8CA746 /* Views */,
 			);
@@ -163,6 +166,7 @@
 			buildPhases = (
 				2BC79E2D762F9308CA4FE533 /* Sources */,
 				C42354B4B7C62269A0B7F5A2 /* Frameworks */,
+				C1D2E3F405162738495A6B7C /* Resources */,
 			);
 			buildRules = (
 			);
@@ -216,6 +220,17 @@
 		};
 /* End PBXProject section */
 
+/* Begin PBXResourcesBuildPhase section */
+		C1D2E3F405162738495A6B7C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A1B2C3D4E5F60718293A4B5C /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		2BC79E2D762F9308CA4FE533 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -249,7 +264,7 @@
 		4794F3DA7AD7A6ED9D36FB4A /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Wesum2.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
@@ -346,7 +361,7 @@
 		CD3F6C8A8FBBE7FAC5E73D98 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Wesum2.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;

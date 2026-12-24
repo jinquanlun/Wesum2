@@ -15,28 +15,25 @@ enum ChatDefaultScope: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+// MARK: - Tab 4: 群聊 (Clean WeChat-Style Data Source with Swipe Actions, On-Demand Selection & Push Detail)
+
 struct ChatsView: View {
     @EnvironmentObject var model: AppModel
 
     @AppStorage("chats_defaultScope") private var defaultScopeRaw = ChatDefaultScope.autoWatched.rawValue
     @AppStorage("chats_sortOrder") private var sortOrderRaw = ChatSortOrder.recent.rawValue
-    @AppStorage("chats_showHeroCard") private var showHeroCard = true
-    @AppStorage("chats_showCachedBadge") private var showCachedBadge = true
     @AppStorage("chats_showUnreadDot") private var showUnreadDot = true
     @AppStorage("chats_customGroups") private var customGroupsRaw = "投研,AI学习,核心项目"
 
     @State private var scope: Scope = .watched
     @State private var didInitScope = false
+    @State private var isSelecting = false
     @State private var searchText = ""
     @State private var filter: FilterOption = .all
     @State private var editingChat: ChatItem?
     @State private var renamingChat: ChatItem?
     @State private var renameDraft = ""
-    @State private var activeWorkspaceChat: ChatItem?
-    @State private var analysisTargets: [ChatItem]?
-    @State private var showAnalysisSheet = false
-    @State private var showChatsConfig = false
-    @State private var lastReport: UnifiedRunReport?
+    @State private var showSortMenu = false
 
     enum Scope: String, CaseIterable {
         case watched = "重点关注"
@@ -77,6 +74,10 @@ struct ChatsView: View {
 
     private var availableTags: [String] {
         Array(Set(model.chats.flatMap(\.tags))).sorted()
+    }
+
+    private var isSearchingAllFallback: Bool {
+        scope == .watched && !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var visibleChats: [ChatItem] {
@@ -126,110 +127,217 @@ struct ChatsView: View {
             ZStack {
                 RexBackdrop()
 
-                ScrollView {
-                    LazyVStack(spacing: 14) {
-                        if searchText.isEmpty && showHeroCard {
-                            overviewStrip
-                        }
+                List {
+                    Section {
+                        VStack(alignment: .leading, spacing: 10) {
+                            scopeSwitchRow
 
-                        scopeSwitchRow
+                            if isSearchingAllFallback {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "magnifyingglass")
+                                        .font(.caption2)
+                                        .foregroundStyle(WQTheme.accent)
+                                    Text("正在全部会话中搜索「\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))」")
+                                        .font(WQFont.micro)
+                                        .foregroundStyle(WQTheme.textSecondary)
+                                }
+                                .padding(.horizontal, 4)
+                            } else if scope == .all {
+                                categoryBar
+                            }
 
-                        if scope == .all {
-                            categoryBar
+                            if let err = model.loadError {
+                                Text(err)
+                                    .font(.caption)
+                                    .foregroundStyle(WQTheme.coral)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .rexCard(padding: 12, cornerRadius: 12)
+                            }
+                            if let warn = model.loadWarning {
+                                Text(warn)
+                                    .font(.caption)
+                                    .foregroundStyle(WQTheme.amber)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .rexCard(padding: 12, cornerRadius: 12)
+                            }
                         }
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 8, trailing: 16))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                    }
 
-                        if let report = lastReport {
-                            reportBanner(report)
-                        }
-
-                        if let err = model.loadError {
-                            Text(err)
-                                .font(.caption)
-                                .foregroundStyle(WQTheme.coral)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .rexCard(padding: 13, cornerRadius: 14)
-                        }
-                        if let warn = model.loadWarning {
-                            Text(warn)
-                                .font(.caption)
-                                .foregroundStyle(WQTheme.amber)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .rexCard(padding: 13, cornerRadius: 14)
-                        }
-
-                        if visibleChats.isEmpty {
+                    if visibleChats.isEmpty {
+                        Section {
                             emptyPlaceholder
-                        } else {
-                            // Single crisp WeChat-style grouped list container with inset hairlines
-                            LazyVStack(spacing: 0) {
-                                ForEach(Array(visibleChats.enumerated()), id: \.element.id) { idx, chat in
-                                    MinimalChatRow(
-                                        chat: chat,
-                                        isSelected: model.selected.contains(chat.id),
-                                        showCachedBadge: showCachedBadge,
-                                        showUnreadDot: showUnreadDot,
-                                        onToggleSelect: { toggleSelection(chat.id) },
-                                        onToggleWatch: { model.toggleWatched(chat) },
-                                        onQuickRename: {
-                                            renameDraft = chat.isCustomNamed ? chat.name : ""
-                                            renamingChat = chat
-                                        },
-                                        onOpenWorkspace: { activeWorkspaceChat = chat },
-                                        onQuickAnalyze: {
-                                            analysisTargets = [chat]
-                                            showAnalysisSheet = true
-                                        },
-                                        onEdit: { editingChat = chat }
-                                    )
-                                    if idx < visibleChats.count - 1 {
-                                        HairlineDivider(leadingInset: 92)
+                                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 12, trailing: 16))
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                        }
+                    } else {
+                        Section {
+                            ForEach(visibleChats) { chat in
+                                Group {
+                                    let _ = model.avatarVersion
+                                    if isSelecting {
+                                        Button {
+                                            toggleSelection(chat.id)
+                                        } label: {
+                                            CleanChatRow(
+                                                chat: chat,
+                                                isSelecting: true,
+                                                isSelected: model.selected.contains(chat.id),
+                                                showUnreadDot: showUnreadDot
+                                            )
+                                        }
+                                        .buttonStyle(.plain)
+                                    } else {
+                                        NavigationLink(value: chat.id) {
+                                            CleanChatRow(
+                                                chat: chat,
+                                                isSelecting: false,
+                                                isSelected: false,
+                                                showUnreadDot: showUnreadDot
+                                            )
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                                .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                    Button {
+                                        model.toggleWatched(chat)
+                                    } label: {
+                                        Label(chat.watched ? "取消关注" : "重点关注",
+                                              systemImage: chat.watched ? "star.slash" : "star.fill")
+                                    }
+                                    .tint(WQTheme.amber)
+
+                                    Button {
+                                        model.togglePinned(chat)
+                                    } label: {
+                                        Label(chat.pinned ? "取消置顶" : "置顶",
+                                              systemImage: chat.pinned ? "pin.slash" : "pin.fill")
+                                    }
+                                    .tint(WQTheme.teal)
+                                }
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    Button {
+                                        model.startAnalysis(chats: [chat])
+                                    } label: {
+                                        Label("立即分析", systemImage: "sparkles")
+                                    }
+                                    .tint(WQTheme.accent)
+
+                                    Button {
+                                        editingChat = chat
+                                    } label: {
+                                        Label("群配置", systemImage: "slider.horizontal.3")
+                                    }
+                                    .tint(WQTheme.slate)
+                                }
+                                .contextMenu {
+                                    Button("立即分析（默认偏好）", systemImage: "sparkles") {
+                                        model.startAnalysis(chats: [chat])
+                                    }
+                                    Button("自定义范围分析…", systemImage: "calendar.badge.clock") {
+                                        model.openCustomAnalysis(for: [chat])
+                                    }
+                                    Button("群专属配置（模型/提示词/分组）…", systemImage: "slider.horizontal.3") {
+                                        editingChat = chat
+                                    }
+                                    Button("快速重命名", systemImage: "pencil") {
+                                        renameDraft = chat.isCustomNamed ? chat.name : ""
+                                        renamingChat = chat
+                                    }
+                                    Button(chat.watched ? "取消重点关注" : "设为重点关注",
+                                           systemImage: chat.watched ? "star.slash" : "star") {
+                                        model.toggleWatched(chat)
                                     }
                                 }
                             }
-                            .background(WQTheme.cardBackground)
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .strokeBorder(WQTheme.hairline, lineWidth: 0.6)
-                            )
+                        } header: {
+                            if !isSelecting && !visibleChats.isEmpty {
+                                HStack {
+                                    Text("右滑关注/置顶 · 左滑分析/配置")
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(WQTheme.textSecondary)
+                                        .textCase(nil)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 4)
+                            }
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 28)
+
+                    Color.clear
+                        .frame(height: 92)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .refreshable {
+                    model.reloadChats(rescanLiveIfNeeded: true, showSuccessToast: true)
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                floatingActionBar
+                if isSelecting && !model.selectedChats.isEmpty {
+                    floatingBatchBar
+                }
             }
-            .navigationTitle("会话")
+            .navigationTitle("群聊")
             .searchable(text: $searchText, prompt: "搜索群名、备注或分组")
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if !model.selected.isEmpty {
-                        Button("清空(\(model.selected.count))") {
-                            model.selected.removeAll()
+            .navigationDestination(for: String.self) { chatID in
+                if let chat = model.chats.first(where: { $0.id == chatID }) {
+                    ChatDetailView(
+                        chatID: chat.id,
+                        availableGroups: customGroups,
+                        onAddCustomGroup: { newGroup in
+                            if !customGroups.contains(newGroup) {
+                                customGroupsRaw = (customGroups + [newGroup]).joined(separator: ",")
+                            }
                         }
-                        .font(.subheadline)
+                    )
+                }
+            }
+            .navigationDestination(for: SummaryRecord.self) { rec in
+                SummaryDetailView(record: rec)
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(isSelecting ? "完成" : "多选") {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            isSelecting.toggle()
+                            if !isSelecting { model.selected.removeAll() }
+                        }
                     }
-                    Button {
-                        showChatsConfig = true
-                    } label: {
-                        Image(systemName: "slider.horizontal.3")
-                    }
-                    Button {
-                        model.reloadChats(rescanLiveIfNeeded: true)
+                    .font(.subheadline.weight(isSelecting ? .semibold : .regular))
+                }
+
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("排序方式", selection: $sortOrderRaw) {
+                            ForEach(ChatSortOrder.allCases) { o in
+                                Text(o.rawValue).tag(o.rawValue)
+                            }
+                        }
+                        Divider()
+                        Button("同步最新微信会话", systemImage: "arrow.clockwise") {
+                            model.reloadChats(rescanLiveIfNeeded: true, showSuccessToast: true)
+                        }
                     } label: {
                         if model.isSyncingWeChat {
                             ProgressView()
                         } else {
-                            Image(systemName: "arrow.clockwise")
+                            Image(systemName: "arrow.up.arrow.down")
                         }
                     }
+                    .accessibilityLabel("排序与同步")
+
+                    SettingsGearButton()
                 }
-            }
-            .sheet(isPresented: $showChatsConfig) {
-                ChatsConfigSheet()
             }
             .alert("自定义会话名称", isPresented: Binding(
                 get: { renamingChat != nil },
@@ -271,35 +379,9 @@ struct ChatsView: View {
                         hidden: result.hidden
                     )
                     if let newGroup = result.customGroup, !newGroup.isEmpty, !customGroups.contains(newGroup) {
-                        let list = customGroups + [newGroup]
-                        customGroupsRaw = list.joined(separator: ",")
+                        customGroupsRaw = (customGroups + [newGroup]).joined(separator: ",")
                     }
-                }
-            }
-            .sheet(item: $activeWorkspaceChat) { chat in
-                ChatWorkspaceSheet(
-                    chat: model.chats.first(where: { $0.id == chat.id }) ?? chat,
-                    onRequestRename: { target in
-                        activeWorkspaceChat = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                            renameDraft = target.isCustomNamed ? target.name : ""
-                            renamingChat = target
-                        }
-                    },
-                    onAnalyze: { target in
-                        activeWorkspaceChat = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                            analysisTargets = [target]
-                            showAnalysisSheet = true
-                        }
-                    }
-                )
-            }
-            .sheet(isPresented: $showAnalysisSheet) {
-                UnifiedAnalysisSheet(chats: analysisTargets ?? model.selectedChats) { report in
-                    lastReport = report
-                    model.selected.removeAll()
-                    model.reloadChats()
+                    model.showToast("已保存「\(result.customName ?? chat.resolvedName)」配置", icon: "checkmark.circle.fill")
                 }
             }
             .onChange(of: model.chats) { _, newChats in
@@ -319,60 +401,7 @@ struct ChatsView: View {
         }
     }
 
-    // MARK: - Minimal Fomo Overview Strip
-
-    private var overviewStrip: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 0) {
-                metricCell(value: "\(model.watchedChats.count)", label: "重点关注", highlight: true)
-                verticalDivider
-                metricCell(value: "\(model.openTodoCount)", label: "待办事项", highlight: false)
-                verticalDivider
-                metricCell(value: "\(model.summaries.count)", label: "群聊日报", highlight: false)
-            }
-
-            if !model.watchedChats.isEmpty {
-                Button {
-                    analysisTargets = model.watchedChats
-                    showAnalysisSheet = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "sparkles")
-                            .font(.subheadline.weight(.semibold))
-                        Text("一键分析重点关注 (\(model.watchedChats.count))")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 11)
-                    .background(WQTheme.accent)
-                    .foregroundStyle(WQTheme.onAccent)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .rexCard(padding: 14, cornerRadius: 16)
-    }
-
-    private var verticalDivider: some View {
-        Rectangle()
-            .fill(WQTheme.hairline)
-            .frame(width: 0.5, height: 28)
-    }
-
-    private func metricCell(value: String, label: String, highlight: Bool) -> some View {
-        VStack(spacing: 3) {
-            Text(value)
-                .font(.system(size: 20, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(highlight ? WQTheme.accent : .primary)
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(WQTheme.textSecondary)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    // MARK: - Clean Segmented Scope Switch
+    // MARK: - Subviews
 
     private var scopeSwitchRow: some View {
         HStack(spacing: 4) {
@@ -390,12 +419,12 @@ struct ChatsView: View {
             withAnimation(.snappy(duration: 0.18)) { scope = target }
         } label: {
             Text(title)
-                .font(.subheadline.weight(active ? .semibold : .regular))
+                .font(.system(size: 14, weight: active ? .semibold : .regular))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 7.5)
                 .background(active ? WQTheme.cardBackground : .clear)
                 .foregroundStyle(active ? .primary : WQTheme.textSecondary)
-                .clipShape(RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -424,102 +453,54 @@ struct ChatsView: View {
             filter = opt
         } label: {
             Text(opt.title)
-                .font(.caption.weight(active ? .semibold : .regular))
+                .font(.system(size: 12.5, weight: active ? .semibold : .regular))
                 .padding(.horizontal, 11)
                 .padding(.vertical, 6)
-                .background(active ? WQTheme.accent.opacity(0.14) : Color.clear)
+                .background(active ? WQTheme.accent.opacity(0.14) : WQTheme.cardBackground)
                 .foregroundStyle(active ? WQTheme.accent : WQTheme.textSecondary)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                        .strokeBorder(active ? WQTheme.accent.opacity(0.3) : WQTheme.hairline, lineWidth: 0.6)
+                )
         }
         .buttonStyle(.plain)
     }
 
-    private func reportBanner(_ r: UnifiedRunReport) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Circle()
-                    .fill(r.errors.isEmpty ? WQTheme.accent : WQTheme.amber)
-                    .frame(width: 7, height: 7)
-                Text("分析完成 · 已处理 \(r.processedChats) 个会话")
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                Button {
-                    withAnimation { lastReport = nil }
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(WQTheme.textSecondary)
-                }
-                .buttonStyle(.plain)
-            }
-
-            HStack(spacing: 12) {
-                if r.createdSummaries > 0 {
-                    Button("日报 +\(r.createdSummaries)") { model.activeTab = 3 }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(WQTheme.accent)
-                }
-                if r.createdTodos > 0 {
-                    Button("待办 +\(r.createdTodos)") { model.activeTab = 1 }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(WQTheme.accent)
-                }
-                if r.createdInspirations > 0 {
-                    Button("灵感 +\(r.createdInspirations)") { model.activeTab = 2 }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(WQTheme.accent)
-                }
-                if r.ocrImagesCount > 0 {
-                    Text("识图 \(r.ocrImagesCount) 张")
-                        .font(.caption)
-                        .foregroundStyle(WQTheme.textSecondary)
-                }
-            }
-
-            if !r.errors.isEmpty {
-                Text(r.errors.joined(separator: "\n"))
-                    .font(.caption2)
-                    .foregroundStyle(WQTheme.coral)
-                    .textSelection(.enabled)
-            }
-        }
-        .rexCard(padding: 13, cornerRadius: 14)
-    }
-
     private var emptyPlaceholder: some View {
         VStack(spacing: 10) {
-            Image(systemName: scope == .watched ? "star" : "bubble.left.and.bubble.right")
-                .font(.system(size: 28, weight: .light))
+            Image(systemName: scope == .watched ? "star" : "person.2")
+                .font(.system(size: 30, weight: .light))
                 .foregroundStyle(WQTheme.textSecondary)
 
             if model.chats.isEmpty {
                 Text("尚未同步微信会话")
-                    .font(.subheadline.weight(.semibold))
-                Text("点右上角刷新图标直读微信容器，或在「设置」切换账号。")
-                    .font(.caption)
+                    .font(WQFont.title)
+                Text("下拉刷新或点击下方按钮读取微信容器，也可以在「设置」中切换账号或手动导入。")
+                    .font(.system(size: 13.5))
                     .foregroundStyle(WQTheme.textSecondary)
                     .multilineTextAlignment(.center)
-                Button("立即扫描") {
-                    model.reloadChats(rescanLiveIfNeeded: true)
+                Button("立即同步微信") {
+                    model.reloadChats(rescanLiveIfNeeded: true, showSuccessToast: true)
                 }
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size: 14.5, weight: .semibold))
                 .padding(.horizontal, 18)
-                .padding(.vertical, 9)
+                .padding(.vertical, 10)
                 .background(WQTheme.accent)
                 .foregroundStyle(WQTheme.onAccent)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .padding(.top, 4)
             } else if scope == .watched {
-                Text("还没有重点关注")
-                    .font(.subheadline.weight(.semibold))
-                Text("切到「全部会话」点亮常看群聊右侧星标，即可固定在首页。")
-                    .font(.caption)
+                Text("还没有重点关注群聊")
+                    .font(WQFont.title)
+                Text("切到「全部会话」，右滑任意常看群聊即可一键加入重点关注。")
+                    .font(.system(size: 13.5))
                     .foregroundStyle(WQTheme.textSecondary)
                     .multilineTextAlignment(.center)
                 Button("去全部会话挑选") {
                     withAnimation { scope = .all }
                 }
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size: 14.5, weight: .semibold))
                 .foregroundStyle(WQTheme.accent)
                 .padding(.top, 2)
             } else {
@@ -533,44 +514,56 @@ struct ChatsView: View {
         .rexCard(padding: 18, cornerRadius: 16)
     }
 
-    @ViewBuilder
-    private var floatingActionBar: some View {
-        if !model.selectedChats.isEmpty {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("已选 \(model.selectedChats.count) 个会话")
-                        .font(.subheadline.weight(.semibold))
-                    Text(model.selectedChats.prefix(2).map(\.name).joined(separator: "、") + (model.selectedChats.count > 2 ? " 等" : ""))
-                        .font(.caption2)
-                        .foregroundStyle(WQTheme.textSecondary)
-                        .lineLimit(1)
-                }
-                Spacer()
-                Button {
-                    analysisTargets = model.selectedChats
-                    showAnalysisSheet = true
-                } label: {
-                    Text("开始分析")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 9)
-                        .background(WQTheme.accent)
-                        .foregroundStyle(WQTheme.onAccent)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-                .buttonStyle(.plain)
+    private var floatingBatchBar: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("已选 \(model.selectedChats.count) 个会话")
+                    .font(.system(size: 14.5, weight: .semibold))
+                Text(model.selectedChats.prefix(2).map(\.name).joined(separator: "、") + (model.selectedChats.count > 2 ? " 等" : ""))
+                    .font(WQFont.micro)
+                    .foregroundStyle(WQTheme.textSecondary)
+                    .lineLimit(1)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(WQTheme.cardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(WQTheme.hairline, lineWidth: 0.8)
-            )
-            .padding(.horizontal, 16)
-            .padding(.bottom, 6)
+            Spacer()
+            Button {
+                let targets = model.selectedChats
+                isSelecting = false
+                model.openCustomAnalysis(for: targets)
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(WQTheme.accent)
+                    .frame(width: 38, height: 38)
+                    .background(WQTheme.accentSoft)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                let targets = model.selectedChats
+                isSelecting = false
+                model.startAnalysis(chats: targets)
+            } label: {
+                Text("一键分析")
+                    .font(.system(size: 14, weight: .semibold))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(WQTheme.accent)
+                    .foregroundStyle(WQTheme.onAccent)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.regularMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(WQTheme.hairline, lineWidth: 0.8)
+        )
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
     }
 
     private func toggleSelection(_ id: String) {
@@ -584,19 +577,13 @@ struct ChatsView: View {
     }
 }
 
-// MARK: - Minimal WeChat × Fomo Chat Row (Zero Badge Clutter)
+// MARK: - Clean WeChat-Style Chat Row (Zero Competing Controls, Zero Jargon)
 
-private struct MinimalChatRow: View {
+private struct CleanChatRow: View {
     let chat: ChatItem
+    let isSelecting: Bool
     let isSelected: Bool
-    var showCachedBadge: Bool = true
-    var showUnreadDot: Bool = true
-    let onToggleSelect: () -> Void
-    let onToggleWatch: () -> Void
-    let onQuickRename: () -> Void
-    let onOpenWorkspace: () -> Void
-    let onQuickAnalyze: () -> Void
-    let onEdit: () -> Void
+    let showUnreadDot: Bool
 
     private static let dateFmt: DateFormatter = {
         let f = DateFormatter()
@@ -612,9 +599,6 @@ private struct MinimalChatRow: View {
             parts.append(chat.category.rawValue)
         }
         parts.append(formatCount(chat.messageCount))
-        if showCachedBadge && chat.cachedMessageCount > 0 {
-            parts.append("缓存\(chat.cachedMessageCount)")
-        }
         if chat.hasCustomAnalysisConfig {
             parts.append("已定制规则")
         }
@@ -623,23 +607,23 @@ private struct MinimalChatRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Button(action: onToggleSelect) {
+            if isSelecting {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 20, weight: .regular))
+                    .font(.system(size: 21))
                     .foregroundStyle(isSelected ? WQTheme.accent : WQTheme.textSecondary.opacity(0.45))
+                    .transition(.move(edge: .leading).combined(with: .opacity))
             }
-            .buttonStyle(.plain)
 
             ChatAvatarView(
                 name: chat.name,
                 category: chat.category,
                 isGroup: chat.isGroup,
                 isUnrecognized: chat.isUnrecognized,
-                size: 42
+                seed: chat.id,
+                size: 44
             )
-            .onTapGesture(perform: onOpenWorkspace)
 
-            VStack(alignment: .leading, spacing: 3.5) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
                     if chat.pinned {
                         Image(systemName: "pin.fill")
@@ -647,64 +631,47 @@ private struct MinimalChatRow: View {
                             .foregroundStyle(WQTheme.accent)
                     }
                     Text(chat.name)
-                        .font(.system(size: 15.5, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                 }
 
-                HStack(spacing: 6) {
-                    if chat.isUnrecognized {
-                        Button("点此命名", action: onQuickRename)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(WQTheme.accent)
-                            .buttonStyle(.plain)
-                        Text("· \(formatCount(chat.messageCount))")
-                            .font(.caption)
-                            .foregroundStyle(WQTheme.textSecondary)
-                    } else {
-                        Text(subtitleLine)
-                            .font(.caption)
-                            .foregroundStyle(WQTheme.textSecondary)
-                            .lineLimit(1)
-                    }
-                }
+                Text(chat.isUnrecognized ? "未识别群聊 · 点击进入后可重命名" : subtitleLine)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(chat.isUnrecognized ? WQTheme.accent : WQTheme.textSecondary)
+                    .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture(perform: onOpenWorkspace)
 
             VStack(alignment: .trailing, spacing: 6) {
                 HStack(spacing: 5) {
                     if showUnreadDot && chat.hasNewSinceLastRun {
                         Circle()
                             .fill(WQTheme.accent)
-                            .frame(width: 5.5, height: 5.5)
+                            .frame(width: 6, height: 6)
                     }
                     if let t = chat.lastMessageTime {
                         Text(shortTime(t))
-                            .font(.system(size: 11.5).monospacedDigit())
+                            .font(.system(size: 12).monospacedDigit())
                             .foregroundStyle(WQTheme.textSecondary)
                     }
                 }
 
-                Button(action: onToggleWatch) {
-                    Image(systemName: chat.watched ? "star.fill" : "star")
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(chat.watched ? WQTheme.amber : WQTheme.textSecondary.opacity(0.35))
+                if chat.watched {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(WQTheme.amber)
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(isSelected ? WQTheme.accent.opacity(0.05) : Color.clear)
-        .contextMenu {
-            Button("立即分析此会话", systemImage: "sparkles", action: onQuickAnalyze)
-            Button("浏览历史记录与问答", systemImage: "clock.arrow.circlepath", action: onOpenWorkspace)
-            Button("单会话自定义配置…", systemImage: "slider.horizontal.3", action: onEdit)
-            Button("快速重命名", systemImage: "pencil", action: onQuickRename)
-            Button(chat.watched ? "取消重点关注" : "设为重点关注", systemImage: chat.watched ? "star.slash" : "star", action: onToggleWatch)
-        }
+        .background(isSelected ? WQTheme.accentSoft : WQTheme.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .strokeBorder(isSelected ? WQTheme.accent.opacity(0.4) : WQTheme.hairline, lineWidth: 0.6)
+        )
     }
 
     private func formatCount(_ n: Int) -> String {
@@ -724,262 +691,14 @@ private struct MinimalChatRow: View {
     }
 }
 
-// MARK: - Unified Analysis Sheet
+// MARK: - Single Chat Detail View (NavigationLink Push, 4 Segments Including Q&A, Interactive Todos, Clean 2-Button Toolbar)
 
-struct UnifiedAnalysisSheet: View {
-    let chats: [ChatItem]
-    let onCompleted: (UnifiedRunReport) -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @AppStorage("autoNotifyTodos") private var autoNotifyTodos = true
-
-    @State private var options = AnalysisOptions.fromDefaults()
-    @State private var estimate: PipelineEstimate?
-    @State private var estimating = false
-    @State private var running = false
-    @State private var progress = ""
-    @State private var errorText: String?
-
-    private var activeModelLabel: String {
-        let p = LLMConfigStore.activeProfile
-        return "\(p.name) · \(p.model)"
-    }
-
-    var body: some View {
-        NavigationStack {
-            ZStack {
-                RexBackdrop()
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        // Target chats
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("分析对象（\(chats.count)）")
-                                .font(.caption)
-                                .foregroundStyle(WQTheme.textSecondary)
-                            Text(chats.map(\.name).joined(separator: "、"))
-                                .font(.subheadline.weight(.semibold))
-                                .lineLimit(3)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .rexCard(padding: 14, cornerRadius: 14)
-
-                        // Time Range
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("时间范围")
-                                .font(.caption)
-                                .foregroundStyle(WQTheme.textSecondary)
-
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 80), spacing: 8)], spacing: 8) {
-                                ForEach(AnalysisRange.allCases) { r in
-                                    let active = (options.range == r)
-                                    Button {
-                                        options.range = r
-                                    } label: {
-                                        Text(r.rawValue)
-                                            .font(.caption.weight(active ? .semibold : .regular))
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 8)
-                                            .background(active ? WQTheme.accent : WQTheme.surfaceMuted)
-                                            .foregroundStyle(active ? WQTheme.onAccent : .primary)
-                                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-
-                            if options.range == .custom {
-                                HairlineDivider()
-                                DatePicker("起始日期", selection: $options.customStart, in: ...Date(), displayedComponents: [.date])
-                                    .font(.subheadline)
-                                DatePicker("结束日期", selection: $options.customEnd, in: ...Date(), displayedComponents: [.date])
-                                    .font(.subheadline)
-                            }
-
-                            HairlineDivider()
-                            HStack {
-                                Text("单群条数上限")
-                                    .font(.subheadline)
-                                Spacer()
-                                Picker("条数上限", selection: $options.messageCap) {
-                                    ForEach(MessageCapOption.allCases) { cap in
-                                        Text(cap.label).tag(cap)
-                                    }
-                                }
-                                .pickerStyle(.menu)
-                            }
-                        }
-                        .rexCard(padding: 14, cornerRadius: 14)
-
-                        // Extraction Modules
-                        VStack(alignment: .leading, spacing: 12) {
-                            Toggle("群聊日报总结", isOn: $options.wantSummary)
-                                .font(.subheadline)
-                            if options.wantSummary {
-                                Picker("日报模式", selection: $options.reportMode) {
-                                    ForEach(ReportMode.allCases) { m in
-                                        Text(m.rawValue).tag(m)
-                                    }
-                                }
-                                .pickerStyle(.segmented)
-                            }
-                            HairlineDivider()
-                            Toggle("提取待办事项 + 提醒", isOn: $options.wantTodos)
-                                .font(.subheadline)
-                            HairlineDivider()
-                            Toggle("提炼灵感笔记 & 链接", isOn: $options.wantInspirations)
-                                .font(.subheadline)
-                            HairlineDivider()
-                            Toggle(isOn: $options.enableImageOCR) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("离线识别图片文字 (OCR)")
-                                        .font(.subheadline)
-                                    Text("iPhone 本地处理，不上传原图")
-                                        .font(.caption2)
-                                        .foregroundStyle(WQTheme.textSecondary)
-                                }
-                            }
-                            HairlineDivider()
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("临时补充指令（可选）")
-                                    .font(.caption)
-                                    .foregroundStyle(WQTheme.textSecondary)
-                                TextField("例如：重点整理提到的工具链接和价格", text: $options.extraInstruction, axis: .vertical)
-                                    .font(.subheadline)
-                                    .lineLimit(1...3)
-                                    .padding(10)
-                                    .background(WQTheme.surfaceMuted)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            }
-                        }
-                        .tint(WQTheme.accent)
-                        .rexCard(padding: 14, cornerRadius: 14)
-
-                        // Estimate
-                        if estimating {
-                            HStack(spacing: 10) {
-                                ProgressView()
-                                Text(progress.isEmpty ? "正在检索并清洗消息…" : progress)
-                                    .font(.caption)
-                                    .foregroundStyle(WQTheme.textSecondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .rexCard(padding: 14, cornerRadius: 14)
-                        } else if let est = estimate {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("\(est.activeChats)/\(est.totalChats) 个活跃会话 · \(est.totalMessages) 条消息" + (est.ocrRecognizedImages > 0 ? " · OCR \(est.ocrRecognizedImages) 图" : ""))
-                                    .font(.subheadline.weight(.semibold))
-                                if est.cappedChatsCount > 0 {
-                                    Text("已自动截取其中 \(est.cappedChatsCount) 个超大群最近的 \(options.messageCap.rawValue) 条。")
-                                        .font(.caption)
-                                        .foregroundStyle(WQTheme.amber)
-                                }
-                                Text("将发送约 \(est.totalChars) 字符至 \(activeModelLabel)")
-                                    .font(.caption)
-                                    .foregroundStyle(WQTheme.textSecondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .rexCard(padding: 14, cornerRadius: 14)
-                        }
-
-                        if let errorText {
-                            Text(errorText)
-                                .font(.caption)
-                                .foregroundStyle(WQTheme.coral)
-                                .rexCard(padding: 14, cornerRadius: 14)
-                        }
-
-                        Button {
-                            Task { await execute() }
-                        } label: {
-                            HStack(spacing: 8) {
-                                if running {
-                                    ProgressView().tint(WQTheme.onAccent)
-                                    Text(progress.isEmpty ? "正在分析…" : progress)
-                                } else {
-                                    Text(estimate?.totalMessages == 0 ? "该时间段没有可读消息" : "开始分析")
-                                }
-                            }
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(canExecute ? WQTheme.accent : WQTheme.surfaceMuted)
-                            .foregroundStyle(canExecute ? WQTheme.onAccent : WQTheme.textSecondary)
-                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                        }
-                        .disabled(!canExecute)
-                    }
-                    .padding(16)
-                }
-            }
-            .navigationTitle("AI 分析")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }.disabled(running)
-                }
-            }
-            .task(id: "\(options.range.rawValue)-\(options.customStart.timeIntervalSince1970)-\(options.customEnd.timeIntervalSince1970)-\(options.messageCap.rawValue)-\(options.enableImageOCR)") {
-                await refreshEstimate()
-            }
-        }
-    }
-
-    private var canExecute: Bool {
-        !running && !estimating && options.hasAnyTarget && (estimate?.totalMessages ?? 0) > 0
-    }
-
-    private func refreshEstimate() async {
-        estimating = true
-        errorText = nil
-        progress = ""
-        let targetChats = chats
-        let opts = options
-        do {
-            let est = try await Task.detached(priority: .userInitiated) {
-                try Pipelines.prepareUnified(chats: targetChats, options: opts) { msg in
-                    Task { @MainActor in progress = msg }
-                }
-            }.value
-            estimate = est
-        } catch {
-            errorText = error.localizedDescription
-        }
-        estimating = false
-        progress = ""
-    }
-
-    private func execute() async {
-        guard let est = estimate else { return }
-        running = true
-        errorText = nil
-        defer { running = false; progress = "" }
-        do {
-            let client = try DeepSeekClient.fromSettings()
-            let report = await Pipelines.runUnified(
-                estimate: est,
-                client: client,
-                autoNotifyTodos: autoNotifyTodos
-            ) { msg in
-                Task { @MainActor in progress = msg }
-            }
-            onCompleted(report)
-            dismiss()
-        } catch {
-            errorText = error.localizedDescription
-        }
-    }
-}
-
-// MARK: - Chat Workspace Sheet
-
-private struct ChatWorkspaceSheet: View {
-    let chat: ChatItem
-    let onRequestRename: (ChatItem) -> Void
-    let onAnalyze: (ChatItem) -> Void
+struct ChatDetailView: View {
+    let chatID: String
+    let availableGroups: [String]
+    let onAddCustomGroup: (String) -> Void
 
     @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
 
     enum HistoryWindow: String, CaseIterable, Identifiable {
         case d14 = "14天"
@@ -1000,20 +719,34 @@ private struct ChatWorkspaceSheet: View {
     @State private var loading = true
     @State private var runningOCR = false
     @State private var error: String?
-    @State private var showingQA = false
+    @State private var showingEditSheet = false
+    @State private var showingRenameAlert = false
+    @State private var renameDraft = ""
+    @State private var editingTodo: TodoItem?
 
-    private static let fmt: DateFormatter = {
+    private static let timeFmt: DateFormatter = {
         let f = DateFormatter()
-        f.dateFormat = "yy-MM-dd HH:mm"
+        f.dateFormat = "HH:mm"
         return f
     }()
 
+    private static let dayFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "yyyy年M月d日 EEEE"
+        return f
+    }()
+
+    private var chat: ChatItem? {
+        model.chats.first(where: { $0.id == chatID })
+    }
+
     private var chatSummaries: [SummaryRecord] {
-        model.summaries.filter { $0.chatID == chat.id }
+        model.summaries.filter { $0.chatID == chatID }
     }
 
     private var chatTodos: [TodoItem] {
-        model.todos.filter { $0.chatID == chat.id }
+        model.todos.filter { $0.chatID == chatID }
     }
 
     private var displayedMessages: [Msg] {
@@ -1024,125 +757,192 @@ private struct ChatWorkspaceSheet: View {
         }
     }
 
-    var body: some View {
-        NavigationStack {
-            ZStack {
-                RexBackdrop()
+    private struct DayBucket: Identifiable {
+        let id: String
+        let title: String
+        let msgs: [Msg]
+    }
 
+    private var groupedMessages: [DayBucket] {
+        var buckets: [DayBucket] = []
+        var curKey = ""
+        var curMsgs: [Msg] = []
+        for m in displayedMessages {
+            let key = Self.dayFmt.string(from: m.time)
+            if key != curKey {
+                if !curMsgs.isEmpty {
+                    buckets.append(DayBucket(id: curKey, title: curKey, msgs: curMsgs))
+                }
+                curKey = key
+                curMsgs = [m]
+            } else {
+                curMsgs.append(m)
+            }
+        }
+        if !curMsgs.isEmpty {
+            buckets.append(DayBucket(id: curKey, title: curKey, msgs: curMsgs))
+        }
+        return buckets
+    }
+
+    var body: some View {
+        ZStack {
+            RexBackdrop()
+
+            if let chat {
                 VStack(spacing: 0) {
                     Picker("视图", selection: $tab) {
                         Text("记录").tag(0)
-                        Text("日报 (\(chatSummaries.count))").tag(1)
-                        Text("待办 (\(chatTodos.count))").tag(2)
+                        Text("日报(\(chatSummaries.count))").tag(1)
+                        Text("待办(\(chatTodos.count))").tag(2)
+                        Text("问本群").tag(3)
                     }
                     .pickerStyle(.segmented)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
 
-                    if tab == 0 {
-                        historyToolbar
-                    }
-
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 10) {
-                            if tab == 0 {
-                                messagesSection
-                            } else if tab == 1 {
-                                if chatSummaries.isEmpty {
-                                    Text("该会话还没有生成过日报")
-                                        .font(.caption)
-                                        .foregroundStyle(WQTheme.textSecondary)
-                                        .padding()
-                                } else {
-                                    ForEach(chatSummaries) { rec in
-                                        VStack(alignment: .leading, spacing: 8) {
-                                            HStack {
-                                                Text(rec.windowLabel)
-                                                    .font(.caption.weight(.semibold))
-                                                    .foregroundStyle(WQTheme.accent)
-                                                Spacer()
-                                                Text(Self.fmt.string(from: rec.createdAt))
-                                                    .font(.caption2)
-                                                    .foregroundStyle(WQTheme.textSecondary)
-                                            }
-                                            if let d = rec.digest {
-                                                Text(d.headline).font(.subheadline.weight(.bold))
-                                            }
-                                            MarkdownBlocksView(markdown: rec.markdown)
-                                        }
-                                        .rexCard(padding: 14, cornerRadius: 14)
-                                    }
-                                }
-                            } else {
-                                if chatTodos.isEmpty {
-                                    Text("该会话还没有提取出待办")
-                                        .font(.caption)
-                                        .foregroundStyle(WQTheme.textSecondary)
-                                        .padding()
-                                } else {
-                                    ForEach(chatTodos) { t in
-                                        HStack(alignment: .top, spacing: 10) {
-                                            Image(systemName: t.status == .done ? "checkmark.circle.fill" : "circle")
-                                                .foregroundStyle(t.status == .done ? WQTheme.accent : WQTheme.textSecondary)
-                                            VStack(alignment: .leading, spacing: 3) {
-                                                Text(t.title).font(.subheadline.weight(.medium))
-                                                if !t.sourceQuote.isEmpty {
-                                                    Text(t.sourceQuote).font(.caption2).foregroundStyle(WQTheme.textSecondary)
-                                                }
-                                            }
-                                        }
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .rexCard(padding: 13, cornerRadius: 14)
-                                    }
-                                }
-                            }
-                        }
-                        .padding(16)
-                    }
-                }
-            }
-            .navigationTitle(chat.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }
-                    Button {
-                        onRequestRename(chat)
-                    } label: {
-                        Image(systemName: "pencil")
-                    }
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        Task { await runManualOCR() }
-                    } label: {
-                        if runningOCR { ProgressView() } else { Image(systemName: "text.viewfinder") }
-                    }
-                    Button {
-                        showingQA = true
-                    } label: {
-                        Image(systemName: "bubble.left.and.text.bubble.right")
-                    }
-                    Button("分析") { onAnalyze(chat) }
-                        .fontWeight(.semibold)
-                }
-            }
-            .task(id: "\(historyWindow.rawValue)-\(pickedDate.timeIntervalSince1970)-\(fetchLimit)") {
-                await loadMessages()
-            }
-            .sheet(isPresented: $showingQA) {
-                NavigationStack {
-                    QAPanelView(scope: .chat(chat), allowScopeSwitching: false, onSaveInspiration: { model.saveInspiration($0) })
+                    if tab == 3 {
+                        QAPanelView(
+                            sessionID: "chat_\(chat.id)",
+                            scope: .chat(chat),
+                            allowScopeSwitching: false,
+                            onSaveInspiration: { model.saveInspiration($0) },
+                            onSessionUpdated: { model.saveQASession($0) }
+                        )
                         .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(WQTheme.pageBackground)
-                        .navigationTitle("问「\(chat.name)」")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("关闭") { showingQA = false }
-                            }
+                    } else {
+                        if tab == 0 {
+                            historyToolbar
                         }
+
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 12) {
+                                if tab == 0 {
+                                    messagesSection
+                                } else if tab == 1 {
+                                    if chatSummaries.isEmpty {
+                                        Text("该会话还没有生成过日报，点击右上角「分析」即可生成。")
+                                            .font(.subheadline)
+                                            .foregroundStyle(WQTheme.textSecondary)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 32)
+                                            .rexCard(padding: 16, cornerRadius: 16)
+                                    } else {
+                                        ForEach(chatSummaries) { rec in
+                                            NavigationLink(value: rec) {
+                                                EditorialDigestCard(record: rec)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                } else {
+                                    if chatTodos.isEmpty {
+                                        Text("该会话还没有提取出待办。")
+                                            .font(.subheadline)
+                                            .foregroundStyle(WQTheme.textSecondary)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 32)
+                                            .rexCard(padding: 16, cornerRadius: 16)
+                                    } else {
+                                        // Real interactive checkable todos (Fixes False Affordance!)
+                                        ForEach(chatTodos) { t in
+                                            InteractiveTodoRow(
+                                                todo: t,
+                                                onToggle: { model.toggleTodo(t) },
+                                                onOpen: { editingTodo = t }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                            .padding(.bottom, 92)
+                        }
+                    }
+                }
+                .navigationTitle(chat.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        Button("分析") {
+                            model.openCustomAnalysis(for: [chat])
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(WQTheme.accent)
+
+                        Menu {
+                            Button("立即分析（按默认偏好）", systemImage: "sparkles") {
+                                model.startAnalysis(chats: [chat])
+                            }
+                            Button("群专属配置（模型/提示词/分组）…", systemImage: "slider.horizontal.3") {
+                                showingEditSheet = true
+                            }
+                            Button("自定义会话名称", systemImage: "pencil") {
+                                renameDraft = chat.isCustomNamed ? chat.name : ""
+                                showingRenameAlert = true
+                            }
+                            Button(runningOCR ? "正在识别图片文字…" : "识别本段图片文字 (OCR)", systemImage: "text.viewfinder") {
+                                Task { await runManualOCR(chat: chat) }
+                            }
+                            .disabled(runningOCR)
+                            Divider()
+                            Button(chat.watched ? "取消重点关注" : "加入重点关注",
+                                   systemImage: chat.watched ? "star.slash" : "star") {
+                                model.toggleWatched(chat)
+                            }
+                            Button(chat.pinned ? "取消置顶" : "置顶该会话",
+                                   systemImage: chat.pinned ? "pin.slash" : "pin") {
+                                model.togglePinned(chat)
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                    }
+                }
+                .task(id: "\(historyWindow.rawValue)-\(pickedDate.timeIntervalSince1970)-\(fetchLimit)") {
+                    await loadMessages(chat: chat)
+                }
+                .sheet(isPresented: $showingEditSheet) {
+                    ChatEditSheet(chat: chat, availableGroups: availableGroups) { result in
+                        model.saveChatMeta(
+                            chatID: chat.id,
+                            customName: result.customName,
+                            customCategory: result.category.rawValue,
+                            customGroup: result.customGroup,
+                            customPrompt: result.customPrompt,
+                            reportMode: result.reportMode,
+                            modelProfileID: result.modelProfileID,
+                            watched: result.watched,
+                            pinned: result.pinned,
+                            hidden: result.hidden
+                        )
+                        if let g = result.customGroup, !g.isEmpty {
+                            onAddCustomGroup(g)
+                        }
+                        model.showToast("已保存群专属配置", icon: "checkmark.circle.fill")
+                    }
+                }
+                .sheet(item: $editingTodo) { todo in
+                    TodoDetailSheet(
+                        todo: todo,
+                        onSave: { model.updateTodo($0) },
+                        onDelete: { model.deleteTodo(todo) }
+                    )
+                }
+                .alert("自定义会话名称", isPresented: $showingRenameAlert) {
+                    TextField("输入好记的名称（留空恢复默认）", text: $renameDraft)
+                    Button("保存") {
+                        model.quickRename(chat: chat, newName: renameDraft)
+                    }
+                    if chat.isCustomNamed {
+                        Button("恢复默认名称") {
+                            model.quickRename(chat: chat, newName: "")
+                        }
+                    }
+                    Button("取消", role: .cancel) {}
+                } message: {
+                    Text("原始识别名：\(chat.resolvedName)")
                 }
             }
         }
@@ -1159,9 +959,9 @@ private struct ChatWorkspaceSheet: View {
                             historyWindow = w
                         } label: {
                             Text(w.rawValue)
-                                .font(.caption.weight(active ? .semibold : .regular))
+                                .font(.system(size: 12.5, weight: active ? .semibold : .regular))
                                 .padding(.horizontal, 11)
-                                .padding(.vertical, 5.5)
+                                .padding(.vertical, 6)
                                 .background(active ? WQTheme.accent : WQTheme.surfaceMuted)
                                 .foregroundStyle(active ? WQTheme.onAccent : .primary)
                                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -1179,13 +979,13 @@ private struct ChatWorkspaceSheet: View {
                 }
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").font(.caption).foregroundStyle(WQTheme.textSecondary)
-                    TextField("搜索消息…", text: $keyword)
-                        .font(.caption)
+                    TextField("搜索发言人或消息内容…", text: $keyword)
+                        .font(.system(size: 13.5))
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7.5)
                 .background(WQTheme.surfaceMuted)
-                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 4)
@@ -1195,12 +995,16 @@ private struct ChatWorkspaceSheet: View {
     @ViewBuilder
     private var messagesSection: some View {
         if loading {
-            HStack { ProgressView(); Text("正在读取历史记录…").font(.caption) }.padding()
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("正在读取历史记录…").font(.caption).foregroundStyle(WQTheme.textSecondary)
+            }
+            .padding()
         } else if let error {
-            Text(error).font(.caption).foregroundStyle(WQTheme.coral).rexCard(padding: 13, cornerRadius: 14)
-        } else if displayedMessages.isEmpty {
+            Text(error).font(.caption).foregroundStyle(WQTheme.coral).rexCard(padding: 14, cornerRadius: 14)
+        } else if groupedMessages.isEmpty {
             Text("该时间段没有匹配消息（可切换上方 90天 / 半年 / 全部 / 指定日期）")
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(WQTheme.textSecondary)
                 .padding()
         } else {
@@ -1209,56 +1013,66 @@ private struct ChatWorkspaceSheet: View {
                     fetchLimit += 300
                 } label: {
                     Text("已显示最近 \(messages.count) 条 · 加载更早记录 (+300)")
-                        .font(.caption.weight(.medium))
+                        .font(.system(size: 13, weight: .medium))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(WQTheme.accent.opacity(0.11))
+                        .padding(.vertical, 9)
+                        .background(WQTheme.accentSoft)
                         .foregroundStyle(WQTheme.accent)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
 
-            LazyVStack(spacing: 0) {
-                ForEach(Array(displayedMessages.enumerated()), id: \.element.id) { idx, m in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(m.sender)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(m.isSelf ? WQTheme.accent : .primary)
-                            if m.text.hasPrefix("[图片文字:") {
-                                Text("OCR")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(WQTheme.teal)
+            ForEach(groupedMessages) { bucket in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(bucket.title)
+                        .font(WQFont.micro)
+                        .foregroundStyle(WQTheme.textSecondary)
+                        .padding(.horizontal, 4)
+                        .padding(.top, 4)
+
+                    VStack(spacing: 8) {
+                        ForEach(bucket.msgs) { m in
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(m.sender)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(m.isSelf ? WQTheme.accent : .primary)
+                                    if m.text.hasPrefix("[图片文字:") {
+                                        RexBadge(text: "识图", color: WQTheme.teal)
+                                    }
+                                    Spacer()
+                                    Text(Self.timeFmt.string(from: m.time))
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(WQTheme.textSecondary)
+                                }
+                                Text(m.text)
+                                    .font(WQFont.body)
+                                    .foregroundStyle(.primary)
+                                    .lineSpacing(3)
+                                    .textSelection(.enabled)
+                                if let u = m.extractedURL, let url = URL(string: u) {
+                                    Link(destination: url) {
+                                        Text(u)
+                                            .font(.caption)
+                                            .foregroundStyle(WQTheme.accent)
+                                            .lineLimit(1)
+                                    }
+                                }
                             }
-                            Spacer()
-                            Text(Self.fmt.string(from: m.time))
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(WQTheme.textSecondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 10)
+                            .background(m.isSelf ? WQTheme.accentSoft : WQTheme.cardBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    .strokeBorder(m.isSelf ? WQTheme.accent.opacity(0.2) : WQTheme.hairline, lineWidth: 0.6)
+                            )
                         }
-                        Text(m.text)
-                            .font(.subheadline)
-                            .foregroundStyle(.primary)
-                            .textSelection(.enabled)
-                        if let u = m.extractedURL, let url = URL(string: u) {
-                            Link(destination: url) {
-                                Text(u)
-                                    .font(.caption2)
-                                    .foregroundStyle(WQTheme.accent)
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 11)
-                    if idx < displayedMessages.count - 1 {
-                        HairlineDivider(leadingInset: 14)
                     }
                 }
             }
-            .background(WQTheme.cardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(WQTheme.hairline, lineWidth: 0.6))
         }
     }
 
@@ -1276,16 +1090,15 @@ private struct ChatWorkspaceSheet: View {
         }
     }
 
-    private func loadMessages() async {
+    private func loadMessages(chat: ChatItem) async {
         loading = true
         error = nil
-        let target = chat
         let (since, until) = currentDateWindow()
         let limit = fetchLimit
         do {
             let loaded = try await Task.detached(priority: .userInitiated) {
                 try ChatRepo.messages(
-                    for: target,
+                    for: chat,
                     since: since,
                     until: until,
                     limitLatest: limit,
@@ -1300,22 +1113,279 @@ private struct ChatWorkspaceSheet: View {
         loading = false
     }
 
-    private func runManualOCR() async {
+    private func runManualOCR(chat: ChatItem) async {
         runningOCR = true
-        let target = chat
         let (since, until) = currentDateWindow()
-        _ = await Task.detached(priority: .userInitiated) {
+        let count = await Task.detached(priority: .userInitiated) {
             try? Snapshot.ensureAvailable()
-            return ChatRepo.enrichImagesWithOCR(for: target, since: since, until: until, maxImages: 30)
+            return ChatRepo.enrichImagesWithOCR(for: chat, since: since, until: until, maxImages: 30)
         }.value
-        await loadMessages()
+        await loadMessages(chat: chat)
         runningOCR = false
+        model.showToast(count > 0 ? "已识别 \(count) 张图片中的文字" : "本时段没有新的可识别图片", icon: "text.viewfinder")
     }
 }
 
-// MARK: - Full Per-Chat Custom Configuration Sheet
+// MARK: - Streamlined Custom Analysis Sheet (Progressive Disclosure + Non-Blocking Handoff)
 
-private struct ChatEditResult {
+struct UnifiedAnalysisSheet: View {
+    let chats: [ChatItem]
+
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var options = AnalysisOptions.fromDefaults()
+    @State private var showAdvanced = false
+    @State private var estimate: PipelineEstimate?
+    @State private var estimating = false
+
+    private let primaryRanges: [AnalysisRange] = [.incremental, .day, .week, .custom]
+    private let secondaryRanges: [AnalysisRange] = [.threeDays, .month, .quarter, .halfYear, .allHistory]
+
+    private var activeModelLabel: String {
+        let p = LLMConfigStore.activeProfile
+        return "\(p.name) · \(p.model)"
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                RexBackdrop()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        // Target chats
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("分析对象（\(chats.count) 个群聊）")
+                                .font(WQFont.meta)
+                                .foregroundStyle(WQTheme.textSecondary)
+                            Text(chats.map(\.name).joined(separator: "、"))
+                                .font(.system(size: 15, weight: .semibold))
+                                .lineLimit(3)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .rexCard(padding: 15, cornerRadius: 15)
+
+                        // Time Range (4 High-Frequency Pills + More Menu)
+                        VStack(alignment: .leading, spacing: 11) {
+                            HStack {
+                                Text("时间范围")
+                                    .font(WQFont.meta)
+                                    .foregroundStyle(WQTheme.textSecondary)
+                                Spacer()
+                                Menu {
+                                    ForEach(secondaryRanges) { r in
+                                        Button(r.rawValue) { options.range = r }
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Text(secondaryRanges.contains(options.range) ? options.range.rawValue : "更多区间")
+                                        Image(systemName: "chevron.down").font(.caption2)
+                                    }
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(WQTheme.accent)
+                                }
+                            }
+
+                            HStack(spacing: 7) {
+                                ForEach(primaryRanges) { r in
+                                    let active = (options.range == r)
+                                    Button {
+                                        options.range = r
+                                    } label: {
+                                        Text(r.rawValue)
+                                            .font(.system(size: 13, weight: active ? .semibold : .regular))
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 9)
+                                            .background(active ? WQTheme.accent : WQTheme.surfaceMuted)
+                                            .foregroundStyle(active ? WQTheme.onAccent : .primary)
+                                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+
+                            if options.range == .custom {
+                                HairlineDivider()
+                                DatePicker("起始日期", selection: $options.customStart, in: ...Date(), displayedComponents: [.date])
+                                    .font(.subheadline)
+                                DatePicker("结束日期", selection: $options.customEnd, in: ...Date(), displayedComponents: [.date])
+                                    .font(.subheadline)
+                            }
+                        }
+                        .rexCard(padding: 15, cornerRadius: 15)
+
+                        // Progressive Disclosure: Advanced Options Collapsed by Default
+                        DisclosureGroup(isExpanded: $showAdvanced) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                HairlineDivider().padding(.top, 6)
+                                Toggle("群聊日报总结", isOn: $options.wantSummary)
+                                    .font(.subheadline)
+                                if options.wantSummary {
+                                    Picker("日报模式", selection: $options.reportMode) {
+                                        ForEach(ReportMode.allCases) { m in
+                                            Text(m.rawValue).tag(m)
+                                        }
+                                    }
+                                    .pickerStyle(.segmented)
+                                }
+                                Toggle("提取待办事项 + 提醒", isOn: $options.wantTodos)
+                                    .font(.subheadline)
+                                Toggle("提炼灵感笔记 & 链接", isOn: $options.wantInspirations)
+                                    .font(.subheadline)
+                                Toggle(isOn: $options.enableImageOCR) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("离线识别图片文字 (OCR)")
+                                            .font(.subheadline)
+                                        Text("iPhone 本地处理，不上传原图")
+                                            .font(.caption2)
+                                            .foregroundStyle(WQTheme.textSecondary)
+                                    }
+                                }
+                                Toggle(isOn: $options.enableDocumentParse) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("离线读取 PDF / Word / Excel 文档")
+                                            .font(.subheadline)
+                                        Text("提取已下载微信文档正文并本地缓存")
+                                            .font(.caption2)
+                                            .foregroundStyle(WQTheme.textSecondary)
+                                    }
+                                }
+                                Toggle(isOn: $options.enableLinkFetch) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("抓取网页 / 公众号链接正文")
+                                            .font(.subheadline)
+                                        Text("联网提取分享链接核心段落（单群最多 4 篇）")
+                                            .font(.caption2)
+                                            .foregroundStyle(WQTheme.textSecondary)
+                                    }
+                                }
+                                Toggle(isOn: $options.enableTokenSaver) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("智能省 Token 模式")
+                                            .font(.subheadline)
+                                        Text("去水词、本地词云、压缩时间与提示词缓存")
+                                            .font(.caption2)
+                                            .foregroundStyle(WQTheme.textSecondary)
+                                    }
+                                }
+                                HStack {
+                                    Text("单群条数上限").font(.subheadline)
+                                    Spacer()
+                                    Picker("条数上限", selection: $options.messageCap) {
+                                        ForEach(MessageCapOption.allCases) { cap in
+                                            Text(cap.label).tag(cap)
+                                        }
+                                    }
+                                    .pickerStyle(.menu)
+                                }
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("临时补充指令（可选）")
+                                        .font(.caption)
+                                        .foregroundStyle(WQTheme.textSecondary)
+                                    TextField("例如：重点整理提到的工具链接和价格", text: $options.extraInstruction, axis: .vertical)
+                                        .font(.subheadline)
+                                        .lineLimit(1...3)
+                                        .padding(10)
+                                        .background(WQTheme.surfaceMuted)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                }
+                            }
+                            .tint(WQTheme.accent)
+                        } label: {
+                            HStack {
+                                Text("高级选项")
+                                    .font(.system(size: 14.5, weight: .semibold))
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Text("\(options.reportMode.shortLabel) · \(options.enableImageOCR ? "含识图" : "纯文本")")
+                                    .font(.caption)
+                                    .foregroundStyle(WQTheme.textSecondary)
+                            }
+                        }
+                        .tint(WQTheme.textSecondary)
+                        .rexCard(padding: 15, cornerRadius: 15)
+
+                        // Fast Instant Preview Estimate (No Blocking OCR during preview!)
+                        VStack(alignment: .leading, spacing: 5) {
+                            if estimating {
+                                HStack(spacing: 8) {
+                                    ProgressView().controlSize(.small)
+                                    Text("正在预估消息量…")
+                                        .font(.caption)
+                                        .foregroundStyle(WQTheme.textSecondary)
+                                }
+                            } else if let est = estimate {
+                                Text("\(est.activeChats)/\(est.totalChats) 个有消息 · 共 \(est.totalMessages) 条")
+                                    .font(.system(size: 14.5, weight: .semibold))
+                                if est.cappedChatsCount > 0 {
+                                    Text("其中 \(est.cappedChatsCount) 个大群将截取最近 \(options.messageCap.rawValue) 条。")
+                                        .font(.caption)
+                                        .foregroundStyle(WQTheme.amber)
+                                }
+                                Text("预计发送约 \(est.totalChars) 字符至 \(activeModelLabel) · 后台运行不锁屏")
+                                    .font(.caption)
+                                    .foregroundStyle(WQTheme.textSecondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .rexCard(padding: 15, cornerRadius: 15)
+
+                        Button {
+                            let opts = options
+                            let targetChats = chats
+                            dismiss()
+                            model.startAnalysis(chats: targetChats, options: opts)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "sparkles")
+                                Text(estimate?.totalMessages == 0 ? "该时段没有可读消息" : "开始后台分析")
+                            }
+                            .font(.system(size: 15.5, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(canStart ? WQTheme.accent : WQTheme.surfaceMuted)
+                            .foregroundStyle(canStart ? WQTheme.onAccent : WQTheme.textSecondary)
+                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!canStart)
+                    }
+                    .padding(16)
+                }
+            }
+            .navigationTitle("自定义分析")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+            .task(id: "\(options.range.rawValue)-\(options.customStart.timeIntervalSince1970)-\(options.customEnd.timeIntervalSince1970)-\(options.messageCap.rawValue)-\(options.enableTokenSaver)") {
+                await refreshQuickEstimate()
+            }
+        }
+    }
+
+    private var canStart: Bool {
+        options.hasAnyTarget && (estimate == nil || (estimate?.totalMessages ?? 0) > 0)
+    }
+
+    private func refreshQuickEstimate() async {
+        estimating = true
+        let targetChats = chats
+        let opts = options
+        let est = await Task.detached(priority: .userInitiated) {
+            try? Pipelines.prepareUnified(chats: targetChats, options: opts, skipOCR: true)
+        }.value
+        estimate = est
+        estimating = false
+    }
+}
+
+// MARK: - Per-Chat Custom Configuration Sheet
+
+struct ChatEditResult {
     let customName: String?
     let category: ChatCategory
     let customGroup: String?
@@ -1327,7 +1397,7 @@ private struct ChatEditResult {
     let hidden: Bool
 }
 
-private struct ChatEditSheet: View {
+struct ChatEditSheet: View {
     let chat: ChatItem
     let availableGroups: [String]
     let onSave: (ChatEditResult) -> Void
@@ -1378,7 +1448,7 @@ private struct ChatEditSheet: View {
                 }
 
                 Section("关注、分类与自定义分组") {
-                    Toggle("重点关注（首页置顶并缓存）", isOn: $watched)
+                    Toggle("重点关注（参与首页一键更新）", isOn: $watched)
                         .tint(WQTheme.accent)
                     Picker("系统分类", selection: $category) {
                         ForEach(ChatCategory.allCases) { Text($0.rawValue).tag($0) }
@@ -1439,7 +1509,7 @@ private struct ChatEditSheet: View {
                     Text("可为不同群单独指定模型、日报详略与分析侧重点。")
                 }
             }
-            .navigationTitle("会话自定义配置")
+            .navigationTitle("群专属配置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
@@ -1466,129 +1536,5 @@ private struct ChatEditSheet: View {
                 }
             }
         }
-    }
-}
-
-// MARK: - Global Chats Tab Custom Configuration Sheet
-
-private struct ChatsConfigSheet: View {
-    @Environment(\.dismiss) private var dismiss
-
-    @AppStorage("chats_defaultScope") private var defaultScopeRaw = ChatDefaultScope.autoWatched.rawValue
-    @AppStorage("chats_sortOrder") private var sortOrderRaw = ChatSortOrder.recent.rawValue
-    @AppStorage("chats_showHeroCard") private var showHeroCard = true
-    @AppStorage("chats_showCachedBadge") private var showCachedBadge = true
-    @AppStorage("chats_showUnreadDot") private var showUnreadDot = true
-    @AppStorage("chats_customGroups") private var customGroupsRaw = "投研,AI学习,核心项目"
-
-    @AppStorage("chats_defaultRange") private var defaultRangeRaw = AnalysisRange.incremental.rawValue
-    @AppStorage("chats_defaultReportMode") private var defaultReportModeRaw = ReportMode.full.rawValue
-    @AppStorage("chats_defaultMessageCap") private var defaultMessageCapRaw = MessageCapOption.cap2000.rawValue
-    @AppStorage("chats_defaultEnableOCR") private var defaultEnableOCR = true
-
-    @State private var newGroupDraft = ""
-
-    private var groupList: [String] {
-        customGroupsRaw
-            .components(separatedBy: CharacterSet(charactersIn: ",，\n"))
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("列表显示与排序") {
-                    Picker("默认进入视图", selection: $defaultScopeRaw) {
-                        ForEach(ChatDefaultScope.allCases) { s in
-                            Text(s.rawValue).tag(s.rawValue)
-                        }
-                    }
-                    Picker("排序方式", selection: $sortOrderRaw) {
-                        ForEach(ChatSortOrder.allCases) { o in
-                            Text(o.rawValue).tag(o.rawValue)
-                        }
-                    }
-                    Toggle("显示顶部概览栏", isOn: $showHeroCard)
-                        .tint(WQTheme.accent)
-                    Toggle("副标题显示已缓存消息数", isOn: $showCachedBadge)
-                        .tint(WQTheme.accent)
-                    Toggle("显示未分析新消息绿点", isOn: $showUnreadDot)
-                        .tint(WQTheme.accent)
-                }
-
-                Section {
-                    ForEach(groupList, id: \.self) { grp in
-                        HStack {
-                            Text(grp)
-                            Spacer()
-                            Button(role: .destructive) {
-                                removeGroup(grp)
-                            } label: {
-                                Image(systemName: "minus.circle.fill")
-                                    .foregroundStyle(WQTheme.coral)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    HStack {
-                        TextField("新增自定义分组（如 家人 / 副业）", text: $newGroupDraft)
-                        Button("添加") {
-                            addGroup()
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(WQTheme.accent)
-                        .disabled(newGroupDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                } header: {
-                    Text("自定义会话分组")
-                } footer: {
-                    Text("自定义分组会显示在「全部会话」筛选栏中，长按任意会话即可归类。")
-                }
-
-                Section("默认 AI 分析偏好") {
-                    Picker("默认时间范围", selection: $defaultRangeRaw) {
-                        ForEach(AnalysisRange.allCases.filter { $0 != .custom }) { r in
-                            Text(r.rawValue).tag(r.rawValue)
-                        }
-                    }
-                    Picker("默认群日报模式", selection: $defaultReportModeRaw) {
-                        ForEach(ReportMode.allCases) { m in
-                            Text(m.rawValue).tag(m.rawValue)
-                        }
-                    }
-                    Picker("默认单群条数上限", selection: $defaultMessageCapRaw) {
-                        ForEach(MessageCapOption.allCases) { c in
-                            Text(c.label).tag(c.rawValue)
-                        }
-                    }
-                    Toggle("默认开启本地离线 OCR", isOn: $defaultEnableOCR)
-                        .tint(WQTheme.accent)
-                }
-            }
-            .navigationTitle("会话自定义配置")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
-        }
-    }
-
-    private func addGroup() {
-        let trimmed = newGroupDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        var list = groupList
-        if !list.contains(trimmed) {
-            list.append(trimmed)
-            customGroupsRaw = list.joined(separator: ",")
-        }
-        newGroupDraft = ""
-    }
-
-    private func removeGroup(_ grp: String) {
-        let list = groupList.filter { $0 != grp }
-        customGroupsRaw = list.joined(separator: ",")
     }
 }

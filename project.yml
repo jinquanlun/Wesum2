@@ -48,7 +48,7 @@ targets:
         OTHER_LDFLAGS: "-lsqlite3"
         DEVELOPMENT_TEAM: ""
         CODE_SIGN_STYLE: Automatic
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 schemes:
   Wesum2:
     build:

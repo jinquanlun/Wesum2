@@ -172,6 +172,23 @@ public enum WeChatContactParser {
 
         return ParsedChatRoom(memberUserNames: membersOrdered, memberDisplayNames: displayNames)
     }
+
+    /// Parses `dbContactHeadImage` protobuf column from `WCDB_Contact.sqlite` -> `Friend`
+    /// to extract the contact or group's small/big avatar URL (e.g. `https://wx.qlogo.cn/...`).
+    public static func parseHeadImageURL(_ data: Data?) -> String? {
+        guard let data, !data.isEmpty else { return nil }
+        let fields = ProtobufReader.parseLengthDelimited(data)
+        // Field 2 is typically smallHeadImgUrl, field 3 is bigHeadImgUrl; check preferred order.
+        for key in [2, 3, 1, 4] {
+            for blob in fields[key] ?? [] {
+                if let s = ProtobufReader.utf8String(blob),
+                   (s.hasPrefix("https://") || s.hasPrefix("http://")) {
+                    return s
+                }
+            }
+        }
+        return nil
+    }
 }
 
 private final class RoomDataXMLParser: NSObject, XMLParserDelegate {
@@ -532,5 +549,5 @@ private final class AppMsgXMLParser: NSObject, XMLParserDelegate {
 }
 
 private extension String {
-    public var nilIfEmpty: String? { isEmpty ? nil : self }
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

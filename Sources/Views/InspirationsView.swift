@@ -1,19 +1,14 @@
 import SwiftUI
 
-enum InspirationsMode: String, CaseIterable {
-    case cards = "灵感本"
-    case qa = "AI 问答"
-}
+// MARK: - Tab 3: 灵感 (Pure Editorial Knowledge Cards — Q&A Now Has Its Own First-Class Tab)
 
 struct InspirationsView: View {
     @EnvironmentObject var model: AppModel
-    @State private var mode: InspirationsMode = .cards
     @State private var searchText = ""
     @State private var selectedCategory = "全部"
     @State private var starredOnly = false
     @State private var editingCard: InspirationCard?
     @State private var showingNewNote = false
-    @State private var toastText: String?
 
     private var categories: [String] {
         let existing = Set(model.inspirations.map(\.category))
@@ -40,38 +35,85 @@ struct InspirationsView: View {
             ZStack {
                 RexBackdrop()
 
-                VStack(spacing: 0) {
-                    modeSwitchRow
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                        .padding(.bottom, 6)
-
-                    if mode == .cards {
-                        cardsScrollView
-                            .searchable(text: $searchText, prompt: "搜索观点、链接或标签")
-                    } else {
-                        QAPanelView(scope: .global, allowScopeSwitching: true, onSaveInspiration: { model.saveInspiration($0) })
-                            .padding(.horizontal, 16)
-                            .padding(.top, 6)
+                List {
+                    Section {
+                        categoryBar
+                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 8, trailing: 16))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                     }
+
+                    if filteredCards.isEmpty {
+                        Section {
+                            emptyState
+                                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 12, trailing: 16))
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                        }
+                    } else {
+                        Section {
+                            ForEach(filteredCards) { card in
+                                EditorialInspirationCard(
+                                    card: card,
+                                    onToggleStar: { model.toggleInspirationStar(card) },
+                                    onEdit: { editingCard = card },
+                                    onCopy: {
+                                        UIPasteboard.general.string = Self.formatMarkdown(card)
+                                        model.showToast("已复制「\(card.title)」", icon: "doc.on.doc")
+                                    },
+                                    onDelete: { model.deleteInspiration(card) }
+                                )
+                                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                                .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                    Button {
+                                        model.toggleInspirationStar(card)
+                                    } label: {
+                                        Label(card.starred ? "取消收藏" : "收藏",
+                                              systemImage: card.starred ? "star.slash" : "star.fill")
+                                    }
+                                    .tint(WQTheme.amber)
+                                }
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    Button(role: .destructive) {
+                                        model.deleteInspiration(card)
+                                    } label: {
+                                        Label("删除", systemImage: "trash")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Color.clear
+                        .frame(height: 84)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
-            .navigationTitle(mode == .cards ? "灵感" : "AI 问答")
+            .navigationTitle("灵感")
+            .searchable(text: $searchText, prompt: "搜索观点、链接或标签")
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    if mode == .cards {
-                        Button {
-                            starredOnly.toggle()
-                        } label: {
-                            Image(systemName: starredOnly ? "star.fill" : "star")
-                                .foregroundStyle(starredOnly ? WQTheme.amber : .primary)
-                        }
-                        Button {
-                            showingNewNote = true
-                        } label: {
-                            Image(systemName: "plus")
-                        }
+                    Button {
+                        withAnimation(.snappy) { starredOnly.toggle() }
+                    } label: {
+                        Image(systemName: starredOnly ? "star.fill" : "star")
+                            .foregroundStyle(starredOnly ? WQTheme.amber : .primary)
                     }
+                    .accessibilityLabel("只看收藏")
+
+                    Button {
+                        showingNewNote = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("记录灵感")
+
+                    SettingsGearButton()
                 }
             }
             .sheet(isPresented: $showingNewNote) {
@@ -88,65 +130,6 @@ struct InspirationsView: View {
         .onAppear { model.reloadDerivedData() }
     }
 
-    private var modeSwitchRow: some View {
-        HStack(spacing: 4) {
-            ForEach(InspirationsMode.allCases, id: \.self) { m in
-                let active = (mode == m)
-                Button {
-                    withAnimation(.snappy(duration: 0.18)) { mode = m }
-                } label: {
-                    Text(m.rawValue)
-                        .font(.subheadline.weight(active ? .semibold : .regular))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
-                        .background(active ? WQTheme.cardBackground : .clear)
-                        .foregroundStyle(active ? .primary : WQTheme.textSecondary)
-                        .clipShape(RoundedRectangle(cornerRadius: 8.5, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(3)
-        .background(WQTheme.surfaceMuted)
-        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-    }
-
-    private var cardsScrollView: some View {
-        ScrollView {
-            LazyVStack(spacing: 12) {
-                categoryBar
-
-                if let toastText {
-                    Text(toastText)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(WQTheme.accent)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .rexCard(padding: 11, cornerRadius: 12)
-                }
-
-                if filteredCards.isEmpty {
-                    emptyState
-                } else {
-                    ForEach(filteredCards) { card in
-                        EditorialInspirationCard(
-                            card: card,
-                            onToggleStar: { model.toggleInspirationStar(card) },
-                            onEdit: { editingCard = card },
-                            onCopy: {
-                                UIPasteboard.general.string = Self.formatMarkdown(card)
-                                toastText = "已复制「\(card.title)」"
-                            },
-                            onDelete: { model.deleteInspiration(card) }
-                        )
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 6)
-            .padding(.bottom, 30)
-        }
-    }
-
     private var categoryBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
@@ -156,12 +139,16 @@ struct InspirationsView: View {
                         withAnimation(.snappy(duration: 0.18)) { selectedCategory = cat }
                     } label: {
                         Text(cat)
-                            .font(.caption.weight(active ? .semibold : .regular))
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6)
-                            .background(active ? WQTheme.accent.opacity(0.14) : Color.clear)
+                            .font(.system(size: 13, weight: active ? .semibold : .regular))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6.5)
+                            .background(active ? WQTheme.accent.opacity(0.14) : WQTheme.cardBackground)
                             .foregroundStyle(active ? WQTheme.accent : WQTheme.textSecondary)
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(active ? WQTheme.accent.opacity(0.3) : WQTheme.hairline, lineWidth: 0.6)
+                            )
                     }
                     .buttonStyle(.plain)
                 }
@@ -171,15 +158,16 @@ struct InspirationsView: View {
 
     private var emptyState: some View {
         VStack(spacing: 10) {
-            Image(systemName: "lightbulb")
-                .font(.system(size: 28, weight: .light))
+            Image(systemName: starredOnly ? "star" : "lightbulb")
+                .font(.system(size: 30, weight: .light))
                 .foregroundStyle(WQTheme.textSecondary)
-            Text("还没有灵感笔记")
-                .font(.subheadline.weight(.semibold))
-            Text("在「会话」页一键分析，精彩洞见与分享链接会自动沉淀于此；也可以点右上角 + 手动记录。")
-                .font(.caption)
+            Text(starredOnly ? "还没有收藏的灵感" : "还没有灵感笔记")
+                .font(WQFont.title)
+            Text("在「今日」页一键更新，或阅读日报/问答时点「存为灵感」，精彩洞见与分享链接都会沉淀在这里。")
+                .font(.system(size: 13.5))
                 .foregroundStyle(WQTheme.textSecondary)
                 .multilineTextAlignment(.center)
+                .lineSpacing(3)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 36)
@@ -195,7 +183,7 @@ struct InspirationsView: View {
     }
 }
 
-// MARK: - Clean Editorial Inspiration Card
+// MARK: - Editorial Inspiration Card
 
 private struct EditorialInspirationCard: View {
     let card: InspirationCard
@@ -211,35 +199,34 @@ private struct EditorialInspirationCard: View {
     }()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Calm eyebrow
+        VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 6) {
-                Text(card.category)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(WQTheme.accent)
-                Text("· \(card.chatName)")
-                    .font(.caption)
+                RexBadge(text: card.category, color: WQTheme.accent)
+                Text(card.chatName)
+                    .font(WQFont.meta)
                     .foregroundStyle(WQTheme.textSecondary)
                     .lineLimit(1)
                 Spacer()
                 Text(Self.dateFmt.string(from: card.msgTime ?? card.createdAt))
-                    .font(.caption2.monospacedDigit())
+                    .font(WQFont.micro.monospacedDigit())
                     .foregroundStyle(WQTheme.textSecondary)
                 Button(action: onToggleStar) {
                     Image(systemName: card.starred ? "star.fill" : "star")
-                        .font(.caption)
-                        .foregroundStyle(card.starred ? WQTheme.amber : WQTheme.textSecondary.opacity(0.4))
+                        .font(.system(size: 15))
+                        .foregroundStyle(card.starred ? WQTheme.amber : WQTheme.textSecondary.opacity(0.45))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
 
             Text(card.title)
-                .font(.system(size: 16.5, weight: .semibold))
+                .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(.primary)
 
             Text(card.content)
-                .font(.subheadline)
-                .foregroundStyle(.primary.opacity(0.86))
+                .font(WQFont.body)
+                .foregroundStyle(.primary.opacity(0.88))
                 .lineSpacing(4)
                 .textSelection(.enabled)
 
@@ -247,48 +234,49 @@ private struct EditorialInspirationCard: View {
                 Link(destination: url) {
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.up.right")
-                            .font(.caption2.weight(.semibold))
+                            .font(.caption.weight(.semibold))
                         Text(urlStr)
-                            .font(.caption)
+                            .font(.system(size: 13))
                             .lineLimit(1)
                         Spacer()
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 9)
                     .background(WQTheme.surfaceMuted)
                     .foregroundStyle(WQTheme.accent)
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
             }
 
             if !card.sourceQuote.isEmpty {
                 DisclosureGroup("原话摘录 · \(card.sourceSender.isEmpty ? "群友" : card.sourceSender)") {
                     Text(card.sourceQuote)
-                        .font(.caption)
+                        .font(.system(size: 13))
                         .foregroundStyle(WQTheme.textSecondary)
+                        .lineSpacing(3)
                         .padding(.top, 4)
                         .textSelection(.enabled)
                 }
-                .font(.caption)
+                .font(.system(size: 13))
                 .tint(WQTheme.textSecondary)
             }
 
             HairlineDivider()
 
-            HStack(spacing: 8) {
+            HStack(spacing: 12) {
                 if !card.tags.isEmpty {
                     Text(card.tags.map { "#\($0)" }.joined(separator: "  "))
-                        .font(.caption2)
+                        .font(WQFont.micro)
                         .foregroundStyle(WQTheme.textSecondary)
                         .lineLimit(1)
                 }
                 Spacer()
                 Button("编辑", action: onEdit)
-                    .font(.caption)
+                    .font(.system(size: 13))
                     .foregroundStyle(WQTheme.textSecondary)
                     .buttonStyle(.plain)
                 Button("复制", action: onCopy)
-                    .font(.caption.weight(.medium))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(WQTheme.accent)
                     .buttonStyle(.plain)
             }

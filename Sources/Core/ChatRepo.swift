@@ -3,7 +3,7 @@ import WeChatData
 import CryptoKit
 import SQLite3
 
-struct ChatItem: Identifiable, Hashable {
+struct ChatItem: Identifiable, Hashable, Sendable {
     let id: String              // = "<dbFile>#<tableName>"
     let userName: String?
     var name: String            // Custom name if set, else resolved name
@@ -48,6 +48,7 @@ struct Contact {
     let tags: [String]
     let memberUserNames: [String]
     let memberDisplayNames: [String: String]
+    let headImgURL: String?
 }
 
 struct ContactLoadResult {
@@ -91,7 +92,8 @@ enum ChatRepo {
                 isOpenIM: false,
                 tags: [],
                 memberUserNames: [],
-                memberDisplayNames: [:]
+                memberDisplayNames: [:],
+                headImgURL: nil
             )
         }
 
@@ -115,6 +117,7 @@ enum ChatRepo {
             let hasEncode = friendCols.contains("encodeUserName")
             let hasPrimHash = friendCols.contains("primHashUserName")
             let hasOpenIMApp = friendCols.contains("openIMAppid")
+            let hasHeadImage = friendCols.contains("dbContactHeadImage")
 
             var selectCols = ["userName"]
             if hasRemark { selectCols.append("dbContactRemark") }
@@ -122,6 +125,7 @@ enum ChatRepo {
             if hasEncode { selectCols.append("encodeUserName") }
             if hasPrimHash { selectCols.append("primHashUserName") }
             if hasOpenIMApp { selectCols.append("openIMAppid") }
+            if hasHeadImage { selectCols.append("dbContactHeadImage") }
 
             struct RawEntry {
                 let userName: String
@@ -132,6 +136,7 @@ enum ChatRepo {
                 let isOpenIM: Bool
                 let tags: [String]
                 let room: ParsedChatRoom
+                let headImgURL: String?
             }
 
             var rawEntries: [RawEntry] = []
@@ -147,9 +152,12 @@ enum ChatRepo {
                 let prim = hasPrimHash ? SQLDB.text(s, colIdx) : nil
                 if hasPrimHash { colIdx += 1 }
                 let openIMApp = hasOpenIMApp ? SQLDB.text(s, colIdx) : nil
+                if hasOpenIMApp { colIdx += 1 }
+                let headData = hasHeadImage ? SQLDB.data(s, colIdx) : nil
 
                 let parsedRemark = WeChatContactParser.parseRemark(remarkData)
                 let parsedRoom = WeChatContactParser.parseChatRoom(roomData)
+                let parsedHeadURL = WeChatContactParser.parseHeadImageURL(headData)
                 let isGroup = u.hasSuffix("@chatroom") || !parsedRoom.memberUserNames.isEmpty
                 let isOpenIM = u.hasSuffix("@openim") || (openIMApp?.isEmpty == false)
                 let tags = tagsByUser[u] ?? []
@@ -162,7 +170,8 @@ enum ChatRepo {
                     isGroup: isGroup,
                     isOpenIM: isOpenIM,
                     tags: tags,
-                    room: parsedRoom
+                    room: parsedRoom,
+                    headImgURL: parsedHeadURL
                 ))
             }
 
@@ -177,7 +186,8 @@ enum ChatRepo {
                         isGroup: e.userName.hasSuffix("@chatroom"),
                         isOpenIM: true,
                         tags: e.tags,
-                        room: ParsedChatRoom(memberUserNames: [], memberDisplayNames: [:])
+                        room: ParsedChatRoom(memberUserNames: [], memberDisplayNames: [:]),
+                        headImgURL: nil
                     ))
                 }
             }
@@ -211,7 +221,8 @@ enum ChatRepo {
                     isOpenIM: e.isOpenIM,
                     tags: e.tags,
                     memberUserNames: e.room.memberUserNames,
-                    memberDisplayNames: e.room.memberDisplayNames
+                    memberDisplayNames: e.room.memberDisplayNames,
+                    headImgURL: e.headImgURL
                 )
 
                 let md5 = md5Hex(e.userName)
@@ -508,6 +519,83 @@ enum ChatRepo {
         return isGroup ? .group : .direct
     }
 
+    /// Returns a dictionary mapping lowercase chat MD5 -> WeChat head image URL (from `WCDB_Contact.sqlite`).
+    static func headImageURLsByMD5() -> [String: String] {
+        guard Snapshot.exists else { return [:] }
+        let contacts = loadContacts().byMD5
+        var out: [String: String] = [:]
+        for (md5, contact) in contacts {
+            if let url = contact.headImgURL, !url.isEmpty {
+                out[md5.lowercased()] = url
+            }
+        }
+        return out
+    }
+
+    // MARK: - Local Document Enrichment (Type == 49, OpenData PDF / Word / Excel / PPT / TXT)
+
+    @discardableResult
+    static func enrichDocuments(for chat: ChatItem,
+                                since: Date? = nil,
+                                until: Date? = nil,
+                                afterTime: Int64? = nil,
+                                maxFiles: Int = 8) -> Int {
+        guard Snapshot.exists else { return 0 }
+        let dbPath = Snapshot.dir.appendingPathComponent(chat.dbFile).path
+        guard let db = try? SQLDB(path: dbPath),
+              let cols = try? Set(db.columnNames(table: chat.tableName)),
+              cols.contains("MesLocalID") else { return 0 }
+
+        let quoted = chat.tableName.replacingOccurrences(of: "\"", with: "\"\"")
+        let usesMs = tableUsesMilliseconds(db: db, quotedTable: quoted)
+        let mult: Int64 = usesMs ? 1000 : 1
+
+        var clauses = ["Type=49"]
+        var bind: [Any?] = []
+        if let since {
+            clauses.append("CreateTime >= ?")
+            bind.append(Int64(since.timeIntervalSince1970) * mult)
+        }
+        if let until {
+            clauses.append("CreateTime <= ?")
+            bind.append(Int64(until.timeIntervalSince1970) * mult)
+        }
+        if let afterTime, afterTime > 0 {
+            clauses.append("CreateTime >= ?")
+            bind.append(afterTime * mult)
+        }
+
+        let existingMap = LocalStore.shared.attachmentMap(prefix: "file:\(chat.id):")
+        var candidateIDs: [Int64] = []
+        let sql = """
+        SELECT MesLocalID FROM "\(quoted)"
+        WHERE \(clauses.joined(separator: " AND "))
+        ORDER BY CreateTime DESC LIMIT \(maxFiles * 4)
+        """
+        try? db.query(sql, bind: bind) { s in
+            if let lid = SQLDB.int64(s, 0), existingMap["file:\(chat.id):\(lid)"] == nil {
+                candidateIDs.append(lid)
+            }
+        }
+        guard !candidateIDs.isEmpty else { return 0 }
+
+        let files = WeChatAccess.readChatDocumentFiles(chatMD5: chat.chatMD5, localIDs: candidateIDs)
+        guard !files.isEmpty else { return 0 }
+
+        var extractedCount = 0
+        for file in files.prefix(maxFiles) {
+            let key = "file:\(chat.id):\(file.localID)"
+            if let text = DocumentExtractor.extractText(data: file.data, ext: file.ext, maxChars: 1400), !text.isEmpty {
+                LocalStore.shared.saveAttachmentText(key: key, kind: file.ext, title: file.fileName, content: text)
+                extractedCount += 1
+            } else {
+                // Record empty marker so we don't re-parse unreadable files on every run
+                LocalStore.shared.saveAttachmentText(key: key, kind: file.ext, title: file.fileName, content: "")
+            }
+        }
+        return extractedCount
+    }
+
     // MARK: - Image OCR Enrichment (Type == 3)
 
     @discardableResult
@@ -638,6 +726,8 @@ enum ChatRepo {
                                          forLLM: Bool) throws -> [Msg] {
         let contacts = loadContacts().byMD5
         let ocrMap = LocalStore.shared.ocrMap(for: chat.id)
+        let fileMap = LocalStore.shared.attachmentMap(prefix: "file:\(chat.id):")
+        let urlMap = forLLM ? LocalStore.shared.attachmentMap(prefix: "url:") : [:]
         let db = try SQLDB(path: Snapshot.dir.appendingPathComponent(chat.dbFile).path)
         let cols = Set(try db.columnNames(table: chat.tableName))
         let hasLocalID = cols.contains("MesLocalID")
@@ -726,12 +816,23 @@ enum ChatRepo {
                 return
             }
 
+            var finalBody = cleaned.body
+            if type == 49, let docText = fileMap["file:\(chat.id):\(localID)"], !docText.isEmpty {
+                let snippet = forLLM ? String(docText.prefix(1100)) : String(docText.prefix(320))
+                finalBody += " 【文档正文摘录：\(snippet)】"
+            } else if forLLM, let rawURL = cleaned.extractedURL {
+                let cleanU = WebLinkExtractor.cleanURL(rawURL)
+                if let webText = urlMap["url:\(cleanU)"], !webText.isEmpty {
+                    finalBody += " 【网页正文摘录：\(String(webText.prefix(900)))】"
+                }
+            }
+
             out.append(Msg(
                 localID: localID,
                 time: Date(timeIntervalSince1970: TimeInterval(t)),
                 sender: sender,
                 isSelf: isSelf,
-                text: cleaned.body,
+                text: finalBody,
                 extractedURL: cleaned.extractedURL
             ))
         }

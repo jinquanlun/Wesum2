@@ -101,7 +101,7 @@ enum TodoStatus: String, CaseIterable, Codable {
     case done = "done"
 }
 
-struct TodoItem: Identifiable, Hashable {
+struct TodoItem: Identifiable, Hashable, Sendable {
     let id: String
     let chatID: String
     let chatName: String
@@ -116,10 +116,45 @@ struct TodoItem: Identifiable, Hashable {
     var sourceSender: String
     var sourceQuote: String
     var msgTime: Date?
+    var isReviewed: Bool
     let createdAt: Date
+
+    init(id: String,
+         chatID: String,
+         chatName: String,
+         title: String,
+         detail: String,
+         owner: String,
+         priority: TodoPriority,
+         status: TodoStatus,
+         dueAt: Date?,
+         remindAt: Date?,
+         notificationID: String?,
+         sourceSender: String,
+         sourceQuote: String,
+         msgTime: Date?,
+         isReviewed: Bool = true,
+         createdAt: Date) {
+        self.id = id
+        self.chatID = chatID
+        self.chatName = chatName
+        self.title = title
+        self.detail = detail
+        self.owner = owner
+        self.priority = priority
+        self.status = status
+        self.dueAt = dueAt
+        self.remindAt = remindAt
+        self.notificationID = notificationID
+        self.sourceSender = sourceSender
+        self.sourceQuote = sourceQuote
+        self.msgTime = msgTime
+        self.isReviewed = isReviewed
+        self.createdAt = createdAt
+    }
 }
 
-struct InspirationCard: Identifiable, Hashable {
+struct InspirationCard: Identifiable, Hashable, Sendable {
     let id: String
     let chatID: String
     let chatName: String
@@ -539,7 +574,7 @@ struct SummaryDigest: Codable, Hashable {
     }
 }
 
-struct SummaryRecord: Identifiable, Hashable {
+struct SummaryRecord: Identifiable, Hashable, Sendable {
     let id: String
     let chatID: String
     let chatName: String
@@ -550,6 +585,43 @@ struct SummaryRecord: Identifiable, Hashable {
     let markdown: String
     let digest: SummaryDigest?
     let createdAt: Date
+}
+
+struct PersistedQAMessage: Identifiable, Codable, Hashable, Sendable {
+    enum Role: String, Codable, Sendable { case user, assistant }
+    let id: UUID
+    let role: Role
+    var text: String
+    var citations: [QACitation]
+    var suggestedTitle: String?
+    var originChatName: String?
+    var scopeLabel: String?
+
+    init(id: UUID = UUID(),
+         role: Role,
+         text: String,
+         citations: [QACitation] = [],
+         suggestedTitle: String? = nil,
+         originChatName: String? = nil,
+         scopeLabel: String? = nil) {
+        self.id = id
+        self.role = role
+        self.text = text
+        self.citations = citations
+        self.suggestedTitle = suggestedTitle
+        self.originChatName = originChatName
+        self.scopeLabel = scopeLabel
+    }
+}
+
+struct PersistedQASession: Identifiable, Codable, Hashable, Sendable {
+    let id: String
+    var title: String
+    var scopeKind: String        // "global" | "watched" | "single"
+    var chatID: String?
+    var chatName: String?
+    var messages: [PersistedQAMessage]
+    var updatedAt: Date
 }
 
 // MARK: - Persistent 3-Tier Store
@@ -707,6 +779,29 @@ final class LocalStore: @unchecked Sendable {
             if !sumCols.contains("digest_json") {
                 try? db.execute("ALTER TABLE summaries ADD COLUMN digest_json TEXT;")
             }
+            let todoCols = Set((try? db.columnNames(table: "todos")) ?? [])
+            if !todoCols.contains("is_reviewed") {
+                try? db.execute("ALTER TABLE todos ADD COLUMN is_reviewed INTEGER NOT NULL DEFAULT 1;")
+            }
+            try? db.execute("""
+            CREATE TABLE IF NOT EXISTS qa_sessions (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                scope_kind TEXT NOT NULL DEFAULT 'global',
+                chat_id TEXT,
+                chat_name TEXT,
+                messages_json TEXT NOT NULL DEFAULT '[]',
+                updated_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_qa_updated ON qa_sessions(updated_at DESC);
+            CREATE TABLE IF NOT EXISTS attachment_cache (
+                cache_key TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                title TEXT NOT NULL DEFAULT '',
+                content TEXT NOT NULL,
+                updated_at REAL NOT NULL
+            );
+            """)
         }
     }
 
@@ -1120,7 +1215,8 @@ final class LocalStore: @unchecked Sendable {
             var out: [TodoItem] = []
             let sql = """
             SELECT id, chat_id, chat_name, title, detail, owner, priority, status,
-                   due_at, remind_at, notification_id, source_sender, source_quote, msg_time, created_at
+                   due_at, remind_at, notification_id, source_sender, source_quote, msg_time, created_at,
+                   COALESCE(is_reviewed, 1)
             FROM todos
             ORDER BY CASE WHEN status='open' THEN 0 ELSE 1 END,
                      CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
@@ -1146,6 +1242,7 @@ final class LocalStore: @unchecked Sendable {
                     sourceSender: SQLDB.text(s, 11) ?? "",
                     sourceQuote: SQLDB.text(s, 12) ?? "",
                     msgTime: SQLDB.double(s, 13).map { Date(timeIntervalSince1970: $0) },
+                    isReviewed: (SQLDB.int(s, 15) ?? 1) != 0,
                     createdAt: Date(timeIntervalSince1970: SQLDB.double(s, 14) ?? 0)
                 ))
             }
@@ -1193,8 +1290,8 @@ final class LocalStore: @unchecked Sendable {
     private func insertTodoRow(_ db: SQLDB, _ item: TodoItem) throws {
         try db.query("""
         INSERT INTO todos (id, chat_id, chat_name, title, detail, owner, priority, status,
-                           due_at, remind_at, notification_id, source_sender, source_quote, msg_time, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                           due_at, remind_at, notification_id, source_sender, source_quote, msg_time, is_reviewed, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             title=excluded.title,
             detail=excluded.detail,
@@ -1203,7 +1300,8 @@ final class LocalStore: @unchecked Sendable {
             status=excluded.status,
             due_at=excluded.due_at,
             remind_at=excluded.remind_at,
-            notification_id=excluded.notification_id
+            notification_id=excluded.notification_id,
+            is_reviewed=excluded.is_reviewed
         """, bind: [
             item.id, item.chatID, item.chatName, item.title, item.detail, item.owner,
             item.priority.rawValue, item.status.rawValue,
@@ -1212,8 +1310,23 @@ final class LocalStore: @unchecked Sendable {
             item.notificationID,
             item.sourceSender, item.sourceQuote,
             item.msgTime?.timeIntervalSince1970,
+            item.isReviewed ? 1 : 0,
             item.createdAt.timeIntervalSince1970
         ]) { _ in }
+    }
+
+    func markTodoReviewed(id: String) throws {
+        try lock.withLock {
+            let db = try openDB()
+            try db.query("UPDATE todos SET is_reviewed=1 WHERE id=?", bind: [id]) { _ in }
+        }
+    }
+
+    func markAllTodosReviewed() throws {
+        try lock.withLock {
+            let db = try openDB()
+            try db.execute("UPDATE todos SET is_reviewed=1 WHERE is_reviewed=0;")
+        }
     }
 
     func deleteTodo(id: String) throws {
@@ -1440,10 +1553,113 @@ final class LocalStore: @unchecked Sendable {
         }
     }
 
+    // MARK: - Attachment & Link Content Cache (PDF / Word / Excel / Web Links)
+
+    func attachmentText(forKey key: String) -> String? {
+        lock.withLock {
+            guard let db = try? openDB() else { return nil }
+            var found: String?
+            try? db.query("SELECT content FROM attachment_cache WHERE cache_key=? LIMIT 1", bind: [key]) { s in
+                found = SQLDB.text(s, 0)
+            }
+            return found
+        }
+    }
+
+    func saveAttachmentText(key: String, kind: String, title: String, content: String) {
+        lock.withLock {
+            guard let db = try? openDB() else { return }
+            try? db.query("""
+            INSERT INTO attachment_cache (cache_key, kind, title, content, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(cache_key) DO UPDATE SET
+                kind=excluded.kind,
+                title=excluded.title,
+                content=excluded.content,
+                updated_at=excluded.updated_at
+            """, bind: [key, kind, title, content, Date().timeIntervalSince1970]) { _ in }
+        }
+    }
+
+    func attachmentMap(prefix: String) -> [String: String] {
+        lock.withLock {
+            guard let db = try? openDB() else { return [:] }
+            var out: [String: String] = [:]
+            try? db.query("SELECT cache_key, content FROM attachment_cache WHERE cache_key LIKE ?", bind: ["\(prefix)%"]) { s in
+                if let k = SQLDB.text(s, 0), let v = SQLDB.text(s, 1), !v.isEmpty {
+                    out[k] = v
+                }
+            }
+            return out
+        }
+    }
+
     func clearCachedMessagesOnly() throws {
         try lock.withLock {
             let db = try openDB()
-            try db.execute("DELETE FROM cached_messages; DELETE FROM ocr_cache;")
+            try db.execute("DELETE FROM cached_messages; DELETE FROM ocr_cache; DELETE FROM attachment_cache;")
+        }
+    }
+
+    // MARK: - Persisted Q&A Sessions
+
+    func listQASessions() -> [PersistedQASession] {
+        lock.withLock {
+            guard let db = try? openDB() else { return [] }
+            var out: [PersistedQASession] = []
+            let sql = """
+            SELECT id, title, scope_kind, chat_id, chat_name, messages_json, updated_at
+            FROM qa_sessions
+            ORDER BY updated_at DESC
+            LIMIT 40
+            """
+            try? db.query(sql) { s in
+                guard let id = SQLDB.text(s, 0),
+                      let title = SQLDB.text(s, 1),
+                      let scopeKind = SQLDB.text(s, 2) else { return }
+                let raw = SQLDB.text(s, 5) ?? "[]"
+                let msgs = (try? JSONDecoder().decode([PersistedQAMessage].self, from: Data(raw.utf8))) ?? []
+                out.append(PersistedQASession(
+                    id: id,
+                    title: title,
+                    scopeKind: scopeKind,
+                    chatID: SQLDB.text(s, 3),
+                    chatName: SQLDB.text(s, 4),
+                    messages: msgs,
+                    updatedAt: Date(timeIntervalSince1970: SQLDB.double(s, 6) ?? 0)
+                ))
+            }
+            return out
+        }
+    }
+
+    func upsertQASession(_ session: PersistedQASession) {
+        lock.withLock {
+            guard let db = try? openDB() else { return }
+            let encoded = (try? JSONEncoder().encode(session.messages)) ?? Data("[]".utf8)
+            let json = String(decoding: encoded, as: UTF8.self)
+            try? db.query("""
+            INSERT INTO qa_sessions (id, title, scope_kind, chat_id, chat_name, messages_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                title=excluded.title,
+                scope_kind=excluded.scope_kind,
+                chat_id=excluded.chat_id,
+                chat_name=excluded.chat_name,
+                messages_json=excluded.messages_json,
+                updated_at=excluded.updated_at
+            """, bind: [
+                session.id, session.title, session.scopeKind,
+                session.chatID, session.chatName, json,
+                session.updatedAt.timeIntervalSince1970
+            ]) { _ in }
+        }
+    }
+
+    func deleteQASession(id: String) {
+        lock.withLock {
+            guard let db = try? openDB() else { return }
+            try? db.query("DELETE FROM qa_sessions WHERE id=?", bind: [id]) { _ in }
         }
     }
 

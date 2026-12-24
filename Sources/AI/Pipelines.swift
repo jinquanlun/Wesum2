@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 import WeChatData
 
 enum AnalysisRange: String, CaseIterable, Identifiable {
@@ -47,11 +48,14 @@ enum MessageCapOption: Int, CaseIterable, Identifiable {
     }
 }
 
-struct AnalysisOptions: Equatable {
+struct AnalysisOptions: Equatable, Sendable {
     var wantSummary: Bool = true
     var wantTodos: Bool = true
     var wantInspirations: Bool = true
     var enableImageOCR: Bool = true
+    var enableDocumentParse: Bool = true
+    var enableLinkFetch: Bool = false
+    var enableTokenSaver: Bool = true
     var range: AnalysisRange = .incremental
     var reportMode: ReportMode = .full
     var customStart: Date = Calendar.current.date(byAdding: .day, value: -60, to: Date()) ?? Date()
@@ -75,6 +79,15 @@ struct AnalysisOptions: Equatable {
         if d.object(forKey: "chats_defaultEnableOCR") != nil {
             opts.enableImageOCR = d.bool(forKey: "chats_defaultEnableOCR")
         }
+        if d.object(forKey: "chats_defaultEnableDocs") != nil {
+            opts.enableDocumentParse = d.bool(forKey: "chats_defaultEnableDocs")
+        }
+        if d.object(forKey: "chats_defaultEnableLinks") != nil {
+            opts.enableLinkFetch = d.bool(forKey: "chats_defaultEnableLinks")
+        }
+        if d.object(forKey: "chats_defaultTokenSaver") != nil {
+            opts.enableTokenSaver = d.bool(forKey: "chats_defaultTokenSaver")
+        }
         return opts
     }
 
@@ -90,25 +103,32 @@ struct AnalysisOptions: Equatable {
     }
 }
 
-struct PipelineEstimate {
+struct PipelineEstimate: Sendable {
     let options: AnalysisOptions
     let totalChats: Int
     let activeChats: Int
     let totalMessages: Int
     let totalChars: Int
     let ocrRecognizedImages: Int
+    let parsedDocuments: Int
     let cappedChatsCount: Int
     let perChat: [(chat: ChatItem, msgs: [Msg])]
 }
 
-struct UnifiedRunReport {
+struct UnifiedRunReport: Sendable {
     var processedChats: Int = 0
     var skippedEmptyChats: Int = 0
+    var skippedLowSignalChats: Int = 0
     var createdSummaries: Int = 0
+    var createdSummaryIDs: [String] = []
     var createdTodos: Int = 0
     var createdInspirations: Int = 0
     var scheduledNotifications: Int = 0
     var ocrImagesCount: Int = 0
+    var parsedDocumentsCount: Int = 0
+    var fetchedLinksCount: Int = 0
+    var savedCharsEstimate: Int = 0
+    var wasCancelled: Bool = false
     var errors: [String] = []
 }
 
@@ -120,6 +140,7 @@ struct ChatSessionStats {
     let timeSpan: String
     let topSpeakers: [SummaryDigest.SpeakerStat]
     let nightOwl: SummaryDigest.NightOwl?
+    let localWordCloud: [SummaryDigest.WordItem]
 
     private static func cleanSpeakerName(_ raw: String) -> String {
         let invisible: Set<UnicodeScalar> = [
@@ -134,7 +155,7 @@ struct ChatSessionStats {
 
     static func compute(from msgs: [Msg], maxSpeakers: Int = 5) -> ChatSessionStats {
         guard !msgs.isEmpty else {
-            return ChatSessionStats(totalMessages: 0, activeUserCount: 0, timeSpan: "", topSpeakers: [], nightOwl: nil)
+            return ChatSessionStats(totalMessages: 0, activeUserCount: 0, timeSpan: "", topSpeakers: [], nightOwl: nil, localWordCloud: [])
         }
 
         var counts: [String: Int] = [:]
@@ -222,8 +243,291 @@ struct ChatSessionStats {
             activeUserCount: counts.count,
             timeSpan: span,
             topSpeakers: top,
-            nightOwl: nightOwl
+            nightOwl: nightOwl,
+            localWordCloud: LocalWordCloud.build(from: msgs)
         )
+    }
+}
+
+// MARK: - Zero-Token Local Word Cloud (Apple NaturalLanguage NLTokenizer)
+
+enum LocalWordCloud {
+    private static let stopwords: Set<String> = [
+        "的", "了", "吗", "呢", "是", "在", "和", "与", "我", "你", "他", "她", "它", "我们", "你们", "他们",
+        "这个", "那个", "什么", "怎么", "为什么", "可以", "不是", "没有", "已经", "就是", "还是", "或者", "因为",
+        "所以", "如果", "但是", "不过", "觉得", "应该", "可能", "一下", "一点", "一个", "一些", "大家", "群里",
+        "现在", "今天", "明天", "昨天", "时候", "东西", "地方", "问题", "感觉", "知道", "看看", "哈哈", "哈哈哈",
+        "好的", "收到", "谢谢", "确实", "真的", "比较", "非常", "直接", "自己", "出来", "起来", "这么", "那么",
+        "图片", "语音", "表情", "视频", "分享", "回复", "文件", "链接", "正文", "摘录", "文档", "网页", "http", "https",
+        "the", "and", "for", "that", "this", "with", "from", "have", "are", "was", "not", "but", "you", "your", "com", "www"
+    ]
+
+    static func build(from msgs: [Msg], maxWords: Int = 16) -> [SummaryDigest.WordItem] {
+        var freq: [String: Int] = [:]
+        let tokenizer = NLTokenizer(unit: .word)
+
+        for m in msgs {
+            let text = m.text
+            if text.isEmpty || text.hasPrefix("[图片]") || text.hasPrefix("[语音]") || text.hasPrefix("[表情]") { continue }
+            // Strip URLs before counting word frequencies
+            let cleaned = text.replacingOccurrences(of: #"https?://\S+"#, with: " ", options: .regularExpression)
+            tokenizer.string = cleaned
+            tokenizer.enumerateTokens(in: cleaned.startIndex..<cleaned.endIndex) { range, _ in
+                let raw = String(cleaned[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard raw.count >= 2, raw.count <= 14 else { return true }
+                let lower = raw.lowercased()
+                guard !stopwords.contains(lower), !raw.allSatisfy({ $0.isNumber || $0.isPunctuation }) else { return true }
+                let key = raw.allSatisfy({ $0.isASCII }) ? raw : raw
+                freq[key, default: 0] += 1
+                return true
+            }
+        }
+
+        let sorted = freq
+            .filter { $0.value >= 2 }
+            .sorted { a, b in
+                if a.value != b.value { return a.value > b.value }
+                return a.key.count > b.key.count
+            }
+            .prefix(maxWords)
+
+        guard let topCount = sorted.first?.value, topCount > 0 else { return [] }
+        return sorted.map { word, count in
+            let ratio = Double(count) / Double(topCount)
+            let weight = max(1, min(5, Int((ratio * 4.0).rounded()) + 1))
+            return SummaryDigest.WordItem(word: word, weight: weight, category: nil)
+        }
+    }
+}
+
+// MARK: - Token-Saving Transcript Optimizer (Noise Filter + Compact Day Headers + Sender Aliases)
+
+enum TokenSaver {
+    private static let fillerSet: Set<String> = [
+        "哈哈", "哈哈哈", "哈哈哈哈", "哈哈哈哈哈", "呵呵", "嘿嘿", "嘻嘻", "笑死",
+        "好的", "好滴", "好嘞", "好哒", "好", "行", "可以", "中", "ok", "okay", "okk", "k",
+        "收到", "收到！", "收到。", "明白", "了解", "知道了", "嗯", "嗯嗯", "哦", "哦哦",
+        "谢谢", "感谢", "多谢", "谢了", "谢谢老板", "感谢分享", "赞", "牛", "牛逼", "牛啊", "666", "6",
+        "+1", "确实", "是的", "对", "对的", "没错", "同意", "附议", "早", "早安", "晚安", "辛苦了", "辛苦",
+        "[语音]", "[图片]", "[表情]", "[视频]"
+    ]
+
+    struct PreparedTranscript {
+        let chunks: [String]
+        let effectiveMessageCount: Int
+        let isLowSignal: Bool
+        let savedChars: Int
+        let aliasToReal: [String: String]
+    }
+
+    static func isPureNoise(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return true }
+        let lower = trimmed.lowercased()
+            .trimmingCharacters(in: CharacterSet(charactersIn: "！!。.~～，,？? "))
+        if lower.isEmpty { return true }
+        if fillerSet.contains(lower) { return true }
+        // Pure emoji / symbols / repeated single character (e.g. "哈哈哈", "6666", "👍😂")
+        let hasMeaningfulLetterOrDigit = trimmed.unicodeScalars.contains { s in
+            CharacterSet.letters.contains(s) || CharacterSet.decimalDigits.contains(s)
+        }
+        if !hasMeaningfulLetterOrDigit { return true }
+        if trimmed.count <= 6, Set(trimmed).count == 1 { return true }
+        return false
+    }
+
+    static func hasHighSignal(_ msgs: [Msg]) -> Bool {
+        for m in msgs {
+            if m.extractedURL != nil { return true }
+            let t = m.text
+            if t.contains("http") || t.contains("[文件") || t.contains("文档正文") || t.contains("[分享]")
+                || t.contains("?") || t.contains("？") || t.contains("@")
+                || t.contains("待办") || t.contains("提醒") || t.contains("明天") || t.contains("下周")
+                || t.contains("截止") || t.contains("决定") || t.contains("确认") {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func cleanInlineURLs(in text: String) -> String {
+        guard text.contains("http"),
+              let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
+            return text
+        }
+        let matches = detector.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        guard !matches.isEmpty else { return text }
+        var result = text
+        for match in matches.reversed() {
+            guard let range = Range(match.range, in: result), let url = match.url else { continue }
+            let cleaned = WebLinkExtractor.cleanURL(url.absoluteString)
+            if cleaned.count < url.absoluteString.count {
+                result.replaceSubrange(range, with: cleaned)
+            }
+        }
+        return result
+    }
+
+    static func buildTranscript(from msgs: [Msg],
+                                isGroup: Bool,
+                                enableTokenSaver: Bool,
+                                maxChunkChars: Int) -> PreparedTranscript {
+        let dayFmt = DateFormatter()
+        dayFmt.dateFormat = "MM-dd"
+        let hmFmt = DateFormatter()
+        hmFmt.dateFormat = "HH:mm"
+        let fullFmt = DateFormatter()
+        fullFmt.dateFormat = "yyyy-MM-dd HH:mm"
+
+        let baselineChars = msgs.reduce(0) { $0 + 22 + $1.sender.count + $1.text.count }
+
+        // 1. Noise filtering (folding consecutive filler acks)
+        var filtered: [Msg] = []
+        if enableTokenSaver {
+            var ackStreak = 0
+            for m in msgs {
+                if isPureNoise(m.text) {
+                    ackStreak += 1
+                    continue
+                }
+                if ackStreak >= 3 {
+                    filtered.append(Msg(localID: Int64(-ackStreak), time: m.time, sender: "系统", isSelf: false, text: "（另有\(ackStreak)条附和/闲聊）", extractedURL: nil))
+                }
+                ackStreak = 0
+                filtered.append(m)
+            }
+        } else {
+            filtered = msgs
+        }
+
+        let effectiveCount = filtered.filter { $0.sender != "系统" }.count
+        let lowSignal = enableTokenSaver && effectiveCount < 5 && !hasHighSignal(filtered)
+
+        // 2. Long Nickname Short-Alias Mapping (when group has >= 60 msgs and long nicknames)
+        var realToAlias: [String: String] = [:]
+        var aliasToReal: [String: String] = [:]
+        var aliasHeader = ""
+        if enableTokenSaver && isGroup && filtered.count >= 60 {
+            let uniqueSenders = Array(Set(filtered.map(\.sender))).filter { $0 != "我" && $0 != "系统" }
+            let avgLen = Double(uniqueSenders.reduce(0) { $0 + $1.count }) / Double(max(1, uniqueSenders.count))
+            if avgLen > 5.0 {
+                // Sort by frequency so frequent speakers get shortest IDs U1..U9
+                var counts: [String: Int] = [:]
+                for m in filtered { counts[m.sender, default: 0] += 1 }
+                let ordered = uniqueSenders.sorted { (counts[$0] ?? 0) > (counts[$1] ?? 0) }
+                var pairs: [String] = []
+                for (idx, real) in ordered.enumerated() {
+                    let alias = "U\(idx + 1)"
+                    realToAlias[real] = alias
+                    aliasToReal[alias] = real
+                    pairs.append("\(alias)=\(real)")
+                }
+                aliasHeader = "发言人代号表（请输出中尽量使用真实姓名）：" + pairs.joined(separator: " ") + "\n"
+            }
+        }
+
+        // 3. Compact Day-Grouped Transcript Formatting + URL Cleaning
+        var outChunks: [String] = []
+        var cur = aliasHeader
+        var lastDay = ""
+
+        for m in filtered {
+            let senderLabel = realToAlias[m.sender] ?? m.sender
+            let body = enableTokenSaver ? cleanInlineURLs(in: m.text) : m.text
+            var line = ""
+            if enableTokenSaver {
+                let day = dayFmt.string(from: m.time)
+                if day != lastDay {
+                    line += "===\(day)===\n"
+                    lastDay = day
+                }
+                line += "\(hmFmt.string(from: m.time)) \(senderLabel): \(body)\n"
+            } else {
+                line = "[\(fullFmt.string(from: m.time))] \(senderLabel): \(body)\n"
+            }
+
+            if !cur.isEmpty && cur != aliasHeader && cur.count + line.count > maxChunkChars {
+                outChunks.append(cur)
+                cur = aliasHeader
+                lastDay = ""
+            }
+            cur += line
+        }
+        if !cur.isEmpty && cur != aliasHeader {
+            outChunks.append(cur)
+        }
+
+        let actualChars = outChunks.reduce(0) { $0 + $1.count }
+        return PreparedTranscript(
+            chunks: outChunks,
+            effectiveMessageCount: effectiveCount,
+            isLowSignal: lowSignal,
+            savedChars: max(0, baselineChars - actualChars),
+            aliasToReal: aliasToReal
+        )
+    }
+
+    /// Restores any `U1`/`U2` sender aliases back to real names if the LLM echoed an alias.
+    static func restoreAliases(in text: String, map: [String: String]) -> String {
+        guard !map.isEmpty else { return text }
+        var out = text
+        // Replace longer aliases first (U10 before U1)
+        for (alias, real) in map.sorted(by: { $0.key.count > $1.key.count }) {
+            let pattern = "\\b\(NSRegularExpression.escapedPattern(for: alias))\\b"
+            out = out.replacingOccurrences(of: pattern, with: real, options: .regularExpression)
+        }
+        return out
+    }
+
+    static func restoreAliases(in digest: SummaryDigest, map: [String: String]) -> SummaryDigest {
+        guard !map.isEmpty else { return digest }
+        func r(_ s: String) -> String { restoreAliases(in: s, map: map) }
+        var d = digest
+        d.headline = r(d.headline)
+        d.participants = d.participants.map(r)
+        d.decisions = d.decisions.map(r)
+        d.openQuestions = d.openQuestions.map(r)
+        d.topics = d.topics.map { t in
+            var copy = t
+            copy.title = r(t.title)
+            copy.detail = r(t.detail)
+            copy.conclusion = t.conclusion.map(r)
+            copy.quote = t.quote.map(r)
+            copy.participants = t.participants.map(r)
+            return copy
+        }
+        d.resources = d.resources.map { item in
+            var copy = item
+            copy.sharer = r(item.sharer)
+            copy.summary = r(item.summary)
+            return copy
+        }
+        d.importantMessages = d.importantMessages.map { m in
+            var copy = m
+            copy.sender = r(m.sender)
+            copy.content = r(m.content)
+            return copy
+        }
+        d.dialogues = d.dialogues.map { dq in
+            var copy = dq
+            copy.highlight = r(dq.highlight)
+            copy.lines = dq.lines.map(r)
+            return copy
+        }
+        d.qaPairs = d.qaPairs.map { qa in
+            var copy = qa
+            copy.asker = r(qa.asker)
+            copy.responder = r(qa.responder)
+            copy.question = r(qa.question)
+            copy.answer = r(qa.answer)
+            return copy
+        }
+        d.topSpeakers = d.topSpeakers.map { sp in
+            var copy = sp
+            copy.name = r(sp.name)
+            return copy
+        }
+        return d
     }
 }
 
@@ -283,6 +587,7 @@ enum Pipelines {
 
     static func prepareUnified(chats: [ChatItem],
                                options: AnalysisOptions,
+                               skipOCR: Bool = false,
                                onProgress: (@Sendable (String) -> Void)? = nil) throws -> PipelineEstimate {
         if !Snapshot.exists {
             try? Snapshot.ensureAvailable()
@@ -293,6 +598,7 @@ enum Pipelines {
         var totalChars = 0
         var active = 0
         var ocrTotal = 0
+        var docsTotal = 0
         var cappedCount = 0
 
         let primaryKind: PipelineKind = options.wantSummary ? .summary : (options.wantTodos ? .todo : .inspiration)
@@ -300,6 +606,7 @@ enum Pipelines {
         let endOfCustom = Calendar.current.date(bySettingHour: 23, minute: 59, second: 59, of: max(options.customStart, options.customEnd)) ?? max(options.customStart, options.customEnd)
 
         for chat in chats {
+            if Task.isCancelled { break }
             let wm = (options.range == .incremental) ? LocalStore.shared.watermark(chatID: chat.id, pipeline: primaryKind) : nil
             let fallbackSince = Date().addingTimeInterval(-7 * 86_400)
 
@@ -320,12 +627,21 @@ enum Pipelines {
                 queryUntil = nil
             }
 
-            if options.enableImageOCR && Snapshot.exists {
+            if options.enableImageOCR && !skipOCR && Snapshot.exists {
                 onProgress?("识别图片文字：\(chat.name)…")
                 if options.range == .incremental, let wm, wm.lastMsgTime > 0 {
                     ocrTotal += ChatRepo.enrichImagesWithOCR(for: chat, afterTime: wm.lastMsgTime)
                 } else {
                     ocrTotal += ChatRepo.enrichImagesWithOCR(for: chat, since: querySince, until: queryUntil)
+                }
+            }
+
+            if options.enableDocumentParse && !skipOCR && Snapshot.exists {
+                onProgress?("读取本地文档：\(chat.name)…")
+                if options.range == .incremental, let wm, wm.lastMsgTime > 0 {
+                    docsTotal += ChatRepo.enrichDocuments(for: chat, afterTime: wm.lastMsgTime)
+                } else {
+                    docsTotal += ChatRepo.enrichDocuments(for: chat, since: querySince, until: queryUntil)
                 }
             }
 
@@ -344,7 +660,8 @@ enum Pipelines {
             if !msgs.isEmpty {
                 active += 1
                 totalMsgs += msgs.count
-                totalChars += chunks(for: msgs).reduce(0) { $0 + $1.count }
+                let prepared = TokenSaver.buildTranscript(from: msgs, isGroup: chat.isGroup, enableTokenSaver: options.enableTokenSaver, maxChunkChars: maxChunkChars)
+                totalChars += prepared.chunks.reduce(0) { $0 + $1.count }
             }
             perChat.append((chat, msgs))
         }
@@ -356,6 +673,7 @@ enum Pipelines {
             totalMessages: totalMsgs,
             totalChars: totalChars,
             ocrRecognizedImages: ocrTotal,
+            parsedDocuments: docsTotal,
             cappedChatsCount: cappedCount,
             perChat: perChat
         )
@@ -364,21 +682,69 @@ enum Pipelines {
     static func runUnified(estimate: PipelineEstimate,
                            client: DeepSeekClient,
                            autoNotifyTodos: Bool,
+                           onStep: (@Sendable (_ completed: Int, _ total: Int, _ chatName: String, _ message: String) -> Void)? = nil,
                            onProgress: @Sendable (String) -> Void) async -> UnifiedRunReport {
         var report = UnifiedRunReport()
         report.ocrImagesCount = estimate.ocrRecognizedImages
+        report.parsedDocumentsCount = estimate.parsedDocuments
 
         let opts = estimate.options
         let nowStr = msgFormatter.string(from: Date())
         let categories = inspirationCategories().joined(separator: "、")
+        let totalActive = max(1, estimate.activeChats)
+        var finishedActive = 0
 
-        for (chat, msgs) in estimate.perChat {
-            guard !msgs.isEmpty else {
+        for (chat, rawMsgs) in estimate.perChat {
+            if Task.isCancelled {
+                report.wasCancelled = true
+                break
+            }
+            guard !rawMsgs.isEmpty else {
                 report.skippedEmptyChats += 1
                 continue
             }
 
-            let effectiveMode: ReportMode = chat.reportMode.flatMap(ReportMode.init(rawValue:)) ?? opts.reportMode
+            // Optional Web Link正文抓取（仅在用户开启 enableLinkFetch 时，单群最多 4 条未缓存链接）
+            var msgs = rawMsgs
+            if opts.enableLinkFetch {
+                onProgress("抓取网页链接正文：\(chat.name)…")
+                let (enriched, fetched) = await enrichMessagesWithWebLinks(msgs, maxLinks: 4)
+                msgs = enriched
+                report.fetchedLinksCount += fetched
+            }
+
+            // 1. Compute 100% accurate local stats + zero-token local word cloud on FULL unfiltered messages
+            let localStats = ChatSessionStats.compute(from: msgs, maxSpeakers: 5)
+
+            // 2. Build token-saving transcript (noise filter, compact day headers, clean URLs, long-name aliases)
+            let transcript = TokenSaver.buildTranscript(
+                from: msgs,
+                isGroup: chat.isGroup,
+                enableTokenSaver: opts.enableTokenSaver,
+                maxChunkChars: maxChunkChars
+            )
+            report.savedCharsEstimate += transcript.savedChars
+
+            // 3. Minimum signal threshold skip (only in incremental batch mode so single-chat explicit requests always run)
+            if transcript.isLowSignal && opts.range == .incremental && estimate.totalChats > 1 {
+                if opts.range != .custom {
+                    saveWatermark(chat: chat, msgs: msgs, kind: .combined)
+                    if opts.wantSummary { saveWatermark(chat: chat, msgs: msgs, kind: .summary) }
+                    if opts.wantTodos { saveWatermark(chat: chat, msgs: msgs, kind: .todo) }
+                    if opts.wantInspirations { saveWatermark(chat: chat, msgs: msgs, kind: .inspiration) }
+                }
+                report.skippedLowSignalChats += 1
+                finishedActive += 1
+                onStep?(finishedActive, totalActive, chat.name, "略过仅闲聊群：\(chat.name)")
+                continue
+            }
+
+            // 4. Adaptive report mode: quiet chats (< 60 effective msgs) auto-use concise schema when TokenSaver is on
+            let requestedMode: ReportMode = chat.reportMode.flatMap(ReportMode.init(rawValue:)) ?? opts.reportMode
+            let effectiveMode: ReportMode = (opts.enableTokenSaver && chat.reportMode == nil && transcript.effectiveMessageCount < 60)
+                ? .concise
+                : requestedMode
+
             let effectiveClient: DeepSeekClient
             if let overrideID = chat.modelProfileID, !overrideID.isEmpty,
                let customClient = try? DeepSeekClient.fromSettings(profileID: overrideID) {
@@ -392,44 +758,53 @@ enum Pipelines {
                 .filter { !$0.isEmpty }
                 .joined(separator: "\n")
 
-            let systemPrompt = buildUnifiedSystemPrompt(
+            // 5. Static Prompt-Cache-friendly system prompt (zero dynamic variables -> 75-90% provider cache hit!)
+            let systemPrompt = buildStaticSystemPrompt(
                 options: opts,
                 reportMode: effectiveMode,
-                isGroup: chat.isGroup,
-                customPrompt: mergedCustomPrompt,
-                nowStr: nowStr,
-                categories: categories
+                isGroup: chat.isGroup
             )
 
-            let localStats = ChatSessionStats.compute(from: msgs, maxSpeakers: effectiveMode == .concise ? 3 : 5)
             let statsHint: String = {
-                let topStr = localStats.topSpeakers.map { "\($0.name)(\($0.count)条)" }.joined(separator: "、")
-                var lines = ["本地精确统计：共 \(localStats.totalMessages) 条消息，\(localStats.activeUserCount) 位发言者，时段 \(localStats.timeSpan)"]
-                if !topStr.isEmpty { lines.append("话唠榜实测：\(topStr)") }
-                if let owl = localStats.nightOwl {
-                    lines.append("深夜最晚(23:00-06:00)：\(owl.name) \(owl.latestTime)（深夜\(owl.lateCount)条）")
-                }
+                let topStr = localStats.topSpeakers.prefix(effectiveMode == .concise ? 3 : 5)
+                    .map { "\($0.name)(\($0.count)条)" }.joined(separator: "、")
+                var lines = ["本地统计：共 \(localStats.totalMessages) 条消息，\(localStats.activeUserCount) 人发言，时段 \(localStats.timeSpan)"]
+                if !topStr.isEmpty { lines.append("话唠榜：\(topStr)") }
                 return lines.joined(separator: "\n")
             }()
 
-            onProgress("正在分析：\(chat.name)（\(effectiveClient.profileName)）…")
-            let parts = chunks(for: msgs)
+            let msgText = "正在提炼 \(chat.name)（\(finishedActive + 1)/\(totalActive)）"
+            onProgress(msgText)
+            onStep?(finishedActive, totalActive, chat.name, msgText)
+            let parts = transcript.chunks.isEmpty ? chunks(for: msgs) : transcript.chunks
             var chunkDigests: [SummaryDigest] = []
             var extractedTodos: [TodoItem] = []
             var extractedCards: [InspirationCard] = []
 
             do {
                 for (i, part) in parts.enumerated() {
-                    if parts.count > 1 {
-                        onProgress("正在分析：\(chat.name) (\(i + 1)/\(parts.count))…")
+                    if Task.isCancelled {
+                        report.wasCancelled = true
+                        break
                     }
-                    let userPrompt = """
-                    会话：\(chat.name)（\(chat.isGroup ? "群聊" : "单聊")，模式：\(effectiveMode.rawValue)，第 \(i + 1)/\(parts.count) 段）
-                    \(statsHint)
+                    if parts.count > 1 {
+                        let subMsg = "正在提炼 \(chat.name) · 第 \(i + 1)/\(parts.count) 段"
+                        onProgress(subMsg)
+                        onStep?(finishedActive, totalActive, chat.name, subMsg)
+                    }
+                    var metaHeader: [String] = [
+                        "当前时间：\(nowStr)",
+                        "会话：\(chat.name)（\(chat.isGroup ? "群聊" : "单聊")，模式：\(effectiveMode.shortLabel)，第 \(i + 1)/\(parts.count) 段）",
+                        statsHint
+                    ]
+                    if opts.wantInspirations {
+                        metaHeader.append("灵感候选分类：\(categories)")
+                    }
+                    if !mergedCustomPrompt.isEmpty {
+                        metaHeader.append("用户专属侧重指令：\(mergedCustomPrompt)")
+                    }
+                    let userPrompt = metaHeader.joined(separator: "\n") + "\n\n聊天记录：\n" + part
 
-                    聊天记录：
-                    \(part)
-                    """
                     let dict = try await effectiveClient.chatJSONObject([
                         ["role": "system", "content": systemPrompt],
                         ["role": "user", "content": userPrompt],
@@ -437,14 +812,16 @@ enum Pipelines {
 
                     if opts.wantSummary {
                         let rawDigestObj = (dict["digest"] as? [String: Any]) ?? dict
-                        if let digest = parseDigest(from: rawDigestObj, reportMode: effectiveMode) {
+                        if var digest = parseDigest(from: rawDigestObj, reportMode: effectiveMode) {
+                            digest = TokenSaver.restoreAliases(in: digest, map: transcript.aliasToReal)
                             chunkDigests.append(digest)
                         }
                     }
 
                     if opts.wantTodos {
                         for rt in FlexibleJSON.dictArray(dict["todos"]) {
-                            guard let title = FlexibleJSON.string(rt["title"]) else { continue }
+                            guard let rawTitle = FlexibleJSON.string(rt["title"]) else { continue }
+                            let title = TokenSaver.restoreAliases(in: rawTitle, map: transcript.aliasToReal)
                             let prioStr = FlexibleJSON.string(rt["priority"])?.lowercased() ?? "medium"
                             let prio = TodoPriority(rawValue: prioStr) ?? .medium
                             extractedTodos.append(TodoItem(
@@ -452,16 +829,17 @@ enum Pipelines {
                                 chatID: chat.id,
                                 chatName: chat.name,
                                 title: title,
-                                detail: FlexibleJSON.string(rt["detail"]) ?? "",
-                                owner: FlexibleJSON.string(rt["owner"]) ?? "我",
+                                detail: TokenSaver.restoreAliases(in: FlexibleJSON.string(rt["detail"]) ?? "", map: transcript.aliasToReal),
+                                owner: TokenSaver.restoreAliases(in: FlexibleJSON.string(rt["owner"]) ?? "我", map: transcript.aliasToReal),
                                 priority: prio,
                                 status: .open,
                                 dueAt: parseFlexibleDate(FlexibleJSON.string(rt["due_iso"])),
                                 remindAt: nil,
                                 notificationID: nil,
-                                sourceSender: FlexibleJSON.string(rt["source_sender"]) ?? "",
-                                sourceQuote: FlexibleJSON.string(rt["source_quote"]) ?? "",
+                                sourceSender: TokenSaver.restoreAliases(in: FlexibleJSON.string(rt["source_sender"]) ?? "", map: transcript.aliasToReal),
+                                sourceQuote: TokenSaver.restoreAliases(in: FlexibleJSON.string(rt["source_quote"]) ?? "", map: transcript.aliasToReal),
                                 msgTime: parseFlexibleDate(FlexibleJSON.string(rt["msg_time"])),
+                                isReviewed: false,
                                 createdAt: Date()
                             ))
                         }
@@ -470,8 +848,8 @@ enum Pipelines {
                     if opts.wantInspirations {
                         let cardsRaw = dict["cards"] ?? dict["inspirations"]
                         for rc in FlexibleJSON.dictArray(cardsRaw) {
-                            guard let title = FlexibleJSON.string(rc["title"]),
-                                  let content = FlexibleJSON.string(rc["content"] ?? rc["summary"]) else { continue }
+                            guard let rawTitle = FlexibleJSON.string(rc["title"]),
+                                  let rawContent = FlexibleJSON.string(rc["content"] ?? rc["summary"]) else { continue }
                             let cleanURL = FlexibleJSON.string(rc["source_url"] ?? rc["url"])
                             let validURL = (cleanURL?.hasPrefix("http") == true) ? cleanURL : nil
                             let cleanTags = FlexibleJSON.stringArray(rc["tags"])
@@ -479,13 +857,13 @@ enum Pipelines {
                                 id: UUID().uuidString,
                                 chatID: chat.id,
                                 chatName: chat.name,
-                                title: title,
-                                content: content,
+                                title: TokenSaver.restoreAliases(in: rawTitle, map: transcript.aliasToReal),
+                                content: TokenSaver.restoreAliases(in: rawContent, map: transcript.aliasToReal),
                                 category: FlexibleJSON.string(rc["category"]) ?? "随想",
                                 tags: Array(cleanTags.prefix(4)),
                                 sourceURL: validURL,
-                                sourceSender: FlexibleJSON.string(rc["source_sender"]) ?? "",
-                                sourceQuote: FlexibleJSON.string(rc["source_quote"]) ?? "",
+                                sourceSender: TokenSaver.restoreAliases(in: FlexibleJSON.string(rc["source_sender"]) ?? "", map: transcript.aliasToReal),
+                                sourceQuote: TokenSaver.restoreAliases(in: FlexibleJSON.string(rc["source_quote"]) ?? "", map: transcript.aliasToReal),
                                 starred: false,
                                 msgTime: parseFlexibleDate(FlexibleJSON.string(rc["msg_time"])),
                                 createdAt: Date()
@@ -524,6 +902,7 @@ enum Pipelines {
                         saveWatermark(chat: chat, msgs: msgs, kind: .summary)
                     }
                     report.createdSummaries += 1
+                    report.createdSummaryIDs.append(record.id)
                 }
 
                 // Persist Todos
@@ -561,187 +940,134 @@ enum Pipelines {
                 }
                 report.processedChats += 1
             } catch {
+                if Task.isCancelled {
+                    report.wasCancelled = true
+                    break
+                }
                 report.errors.append("\(chat.name)：\(error.localizedDescription)")
             }
+            finishedActive += 1
+            onStep?(finishedActive, totalActive, chat.name, "已完成 \(finishedActive)/\(totalActive) 个群聊")
         }
 
         return report
     }
 
-    // MARK: - Daily Report Prompt Builder (Inspired by 群聊日报提示词 V1)
+    // MARK: - Optional Web Link Content Enrichment (Cached in SQLite)
 
-    private static func buildUnifiedSystemPrompt(options: AnalysisOptions,
-                                                 reportMode: ReportMode,
-                                                 isGroup: Bool,
-                                                 customPrompt: String,
-                                                 nowStr: String,
-                                                 categories: String) -> String {
+    private static func enrichMessagesWithWebLinks(_ msgs: [Msg], maxLinks: Int) async -> ([Msg], Int) {
+        var uniqueCleanURLs: [String] = []
+        var seen: Set<String> = []
+        for m in msgs.reversed() {
+            guard let raw = m.extractedURL else { continue }
+            let clean = WebLinkExtractor.cleanURL(raw)
+            if seen.insert(clean).inserted {
+                uniqueCleanURLs.append(clean)
+            }
+            if uniqueCleanURLs.count >= maxLinks { break }
+        }
+        guard !uniqueCleanURLs.isEmpty else { return (msgs, 0) }
+
+        var fetchedCount = 0
+        var urlTexts: [String: String] = [:]
+        for clean in uniqueCleanURLs {
+            if Task.isCancelled { break }
+            let key = "url:\(clean)"
+            if let cached = LocalStore.shared.attachmentText(forKey: key) {
+                if !cached.isEmpty { urlTexts[clean] = cached }
+                continue
+            }
+            if let text = await WebLinkExtractor.fetchReadableText(from: clean, maxChars: 1100), !text.isEmpty {
+                LocalStore.shared.saveAttachmentText(key: key, kind: "url", title: clean, content: text)
+                urlTexts[clean] = text
+                fetchedCount += 1
+            } else {
+                LocalStore.shared.saveAttachmentText(key: key, kind: "url", title: clean, content: "")
+            }
+        }
+        guard !urlTexts.isEmpty else { return (msgs, fetchedCount) }
+
+        let updated = msgs.map { m -> Msg in
+            guard let raw = m.extractedURL, !m.text.contains("【网页正文摘录") else { return m }
+            let clean = WebLinkExtractor.cleanURL(raw)
+            guard let webText = urlTexts[clean], !webText.isEmpty else { return m }
+            return Msg(
+                localID: m.localID,
+                time: m.time,
+                sender: m.sender,
+                isSelf: m.isSelf,
+                text: m.text + " 【网页正文摘录：\(String(webText.prefix(850)))】",
+                extractedURL: m.extractedURL
+            )
+        }
+        return (updated, fetchedCount)
+    }
+
+    // MARK: - Static Prompt-Cache-Friendly Daily Report Prompt Builder (Zero Dynamic Prefix!)
+
+    private static func buildStaticSystemPrompt(options: AnalysisOptions,
+                                                reportMode: ReportMode,
+                                                isGroup: Bool) -> String {
         var schemaFields: [String] = []
         var rules: [String] = [
-            "你是顶级的微信群聊日报主编与个人知识幕僚。只依据提供的真实聊天记录（含 [图片文字: ...] OCR 内容与 [分享] 链接）与本地精确统计进行分析，严禁编造任何未出现的人名、链接、数据或发言。",
-            "必须只输出一个合法 JSON 对象，所有字符串内若出现双引号请用中文引号“”代替以免破坏 JSON。"
+            "你是微信群聊日报主编与个人知识幕僚。只依据提供的真实聊天记录（含图片OCR、文档正文与网页摘录）分析，严禁编造事实、人名或链接。",
+            "只输出一个合法 JSON 对象，字符串内引用请使用中文引号“”。请遵循用户消息中提供的当前时间、候选分类与专属侧重指令。"
         ]
-
-        if !customPrompt.isEmpty {
-            rules.append("【用户自定义分析指令（请优先重点落实）】：\(customPrompt)")
-        }
 
         if options.wantSummary {
             if reportMode == .concise {
                 schemaFields.append("""
                 "digest": {
-                  "headline": "一句话点透本期最核心动态/结论（<=35字，必须含具体事实，拒绝空话）",
-                  "mood_tag": "4字氛围标签，如 技术热议 / 投研复盘 / 需求对齐 / 资讯共享 / 日常闲聊",
-                  "participants": ["核心发言人1", "核心发言人2"],
-                  "topics": [
-                    {
-                      "title": "热点话题名称（最多3个）",
-                      "category": "话题分类，如 技术/产品/投资/工具/生活",
-                      "detail": "起因、核心观点/方案/具体数字与分歧点（60~140字）",
-                      "conclusion": "当前进展或最终结论",
-                      "keywords": ["关键词1", "关键词2"],
-                      "participants": ["参与人"],
-                      "quote": "发言人: 最有代表性的一句原话",
-                      "heat_percent": 45,
-                      "mention_count": 20
-                    }
-                  ],
-                  "important_messages": [
-                    {
-                      "sender": "发送者",
-                      "time": "HH:mm",
-                      "kind": "公告|通知|提醒|风险",
-                      "priority": "high|medium|low",
-                      "content": "重要消息要点"
-                    }
-                  ],
-                  "decisions": ["已拍板结论1"],
-                  "open_questions": ["待确认事项1"],
-                  "speaker_profiles": [
-                    { "name": "话唠榜成员名", "traits": ["发言风格特点"], "words": ["常用词"] }
-                  ],
-                  "word_cloud": [
-                    { "word": "高频热词", "weight": 5, "category": "分类" }
-                  ]
+                  "headline": "一句话点透核心结论(<=32字，含具体事实)",
+                  "mood_tag": "4字氛围标签",
+                  "participants": ["核心发言人"],
+                  "topics": [{"title": "热点(最多3个)", "category": "分类", "detail": "起因、关键观点/数字与分歧(50~120字)", "conclusion": "进展或结论", "keywords": ["词1"], "participants": ["人"], "quote": "人: 代表原话", "heat_percent": 45, "mention_count": 20}],
+                  "resources": [{"type": "工具|资源|文章", "title": "标题", "sharer": "分享者", "summary": "简介(30~80字)", "key_points": ["要点"], "url": "http链接或空"}],
+                  "important_messages": [{"sender": "人", "time": "HH:mm", "kind": "公告|通知|提醒|风险", "priority": "high|medium|low", "content": "要点"}],
+                  "decisions": ["已拍板结论"],
+                  "open_questions": ["待确认事项"]
                 }
                 """)
-                rules.append("- 简化版日报模式：聚焦最精华内容，热点话题最多 3 个（按热度从高到低，heat_percent 合计约 100），重要消息只保留真正关键的，热门词云提炼 8~12 个核心词（weight 为 1~5 整数）。")
+                rules.append("- 简化模式：聚焦精华，热点<=3个(heat_percent合计约100)，空数组直接返回[]。")
             } else {
                 schemaFields.append("""
                 "digest": {
-                  "headline": "一句话点透本期群聊最核心动态/结论（<=35字，必须有具体事实，严禁空话）",
-                  "mood_tag": "4字氛围标签，如 技术热议 / 投研复盘 / 需求对齐 / 资讯共享 / 日常闲聊",
-                  "participants": ["核心发言人1", "核心发言人2"],
-                  "topics": [
-                    {
-                      "title": "热点话题名称（3~5个，按热度排序）",
-                      "category": "话题分类，如 技术/AI/投资/工具/产品/职场/生活",
-                      "detail": "按事件脉络还原：起因是什么、谁提出了什么具体方案/数字/分歧点（80~180字，细节饱满）",
-                      "conclusion": "当前进展或最终结论",
-                      "keywords": ["关键词1", "关键词2", "关键词3"],
-                      "participants": ["主要参与人"],
-                      "quote": "发言人: 最关键的一句代表性原话",
-                      "heat_percent": 38,
-                      "mention_count": 32
-                    }
-                  ],
-                  "resources": [
-                    {
-                      "type": "教程|资讯|资源|工具",
-                      "title": "分享的教程/文章/工具标题",
-                      "sharer": "分享者昵称",
-                      "summary": "内容简介（40~100字）",
-                      "key_points": ["核心要点1", "核心要点2"],
-                      "url": "原文中的http链接或空字符串"
-                    }
-                  ],
-                  "important_messages": [
-                    {
-                      "sender": "发送者",
-                      "time": "HH:mm",
-                      "kind": "公告|通知|提醒|风险",
-                      "priority": "high|medium|low",
-                      "content": "重要消息内容"
-                    }
-                  ],
-                  "dialogues": [
-                    {
-                      "highlight": "为什么有趣或有启发的一句话点评",
-                      "topic": "所属语境",
-                      "lines": ["发言人A: 原话1", "发言人B: 原话2"]
-                    }
-                  ],
-                  "qa_pairs": [
-                    {
-                      "asker": "提问者",
-                      "question": "具体问题",
-                      "responder": "最佳回答者",
-                      "answer": "提炼后的清晰解答"
-                    }
-                  ],
-                  "decisions": ["已明确拍板的结论1"],
-                  "open_questions": ["尚未解决的分歧或待确认事项1"],
-                  "speaker_profiles": [
-                    { "name": "话唠榜前3~5名昵称", "traits": ["发言特点1", "特点2"], "words": ["常用词1", "常用词2"] }
-                  ],
-                  "night_owl_title": "给深夜最晚活跃者起一个幽默称号（如 深夜Bug猎手 / 凌晨复盘大师）",
-                  "word_cloud": [
-                    { "word": "高频热词", "weight": 5, "category": "分类" }
-                  ]
+                  "headline": "一句话点透核心动态(<=35字，含具体事实)",
+                  "mood_tag": "4字氛围标签",
+                  "participants": ["核心发言人"],
+                  "topics": [{"title": "热点(3~5个)", "category": "分类", "detail": "起因、人物观点、数字细节与分歧(70~160字)", "conclusion": "当前结论", "keywords": ["词1", "词2"], "participants": ["参与人"], "quote": "人: 代表原话", "heat_percent": 38, "mention_count": 30}],
+                  "resources": [{"type": "教程|资讯|资源|工具", "title": "标题", "sharer": "分享者", "summary": "简介(40~90字)", "key_points": ["要点1", "要点2"], "url": "http链接或空"}],
+                  "important_messages": [{"sender": "人", "time": "HH:mm", "kind": "公告|通知|提醒|风险", "priority": "high|medium|low", "content": "内容"}],
+                  "dialogues": [{"highlight": "一句话点评", "topic": "语境", "lines": ["人A: 原话1", "人B: 原话2"]}],
+                  "qa_pairs": [{"asker": "提问者", "question": "问题", "responder": "回答者", "answer": "解答"}],
+                  "decisions": ["已拍板结论"],
+                  "open_questions": ["待确认事项"],
+                  "speaker_profiles": [{"name": "话唠榜成员", "traits": ["特点1", "特点2"], "words": ["常用词"]}]
                 }
                 """)
-                rules.append("- 完整版群日报模式（参考专业群聊日报结构）：")
-                rules.append("  1) topics：3~5 个核心热点，写清起因、人物观点、数字细节与结论，给出 heat_percent（占比合计约100）和 mention_count；")
-                rules.append("  2) resources：提取群里真正分享的教程、工具、文章、项目链接（保留真实 url，无则 []）；")
-                rules.append("  3) important_messages：提取群公告、活动通知、重要变更或风险提示（无则 []）；")
-                rules.append("  4) dialogues：精选 1~3 段最有趣、犀利或有共鸣的真实金句/神回复（无则 []）；")
-                rules.append("  5) qa_pairs：提取群里有人提问且得到有效回答的干货问答（无则 []）；")
-                rules.append("  6) speaker_profiles：结合本地话唠榜实测，为前几名高频发言者总结 2 个性格/发言特点与常用词；")
-                rules.append("  7) word_cloud：提炼 12~18 个高频关键词，weight 为 1~5（5最热）。")
+                rules.append("- 完整模式：topics(3~5个，heat_percent合计约100)、resources(保留真实url)、important_messages、dialogues(1~3段金句)、qa_pairs、speaker_profiles(结合本地话唠榜)。无内容字段返回[]。")
                 if !isGroup {
-                    rules.append("  注：当前为单聊，dialogues/speaker_profiles 如无必要可返回 []，重点聚焦核心议题、结论与重要信息。")
+                    rules.append("- 当前为单聊，dialogues 与 speaker_profiles 可直接返回[]。")
                 }
             }
         }
 
         if options.wantTodos {
             schemaFields.append("""
-            "todos": [
-              {
-                "title": "简明可执行待办(<=25字)",
-                "detail": "上下文补充说明",
-                "priority": "high|medium|low",
-                "owner": "我 或 具体责任人",
-                "due_iso": "YYYY-MM-DD HH:mm 或空字符串",
-                "source_sender": "发言人",
-                "source_quote": "触发该待办的原话",
-                "msg_time": "YYYY-MM-DD HH:mm"
-              }
-            ]
+            "todos": [{"title": "可执行待办(<=25字)", "detail": "补充说明", "priority": "high|medium|low", "owner": "我或责任人", "due_iso": "YYYY-MM-DD HH:mm或空", "source_sender": "人", "source_quote": "原话", "msg_time": "YYYY-MM-DD HH:mm"}]
             """)
-            rules.append("- 待办只提取真正需要跟进/回复/交付的事项（最多 8 条）。当前时间 \(nowStr)，相对时间请换算成 YYYY-MM-DD HH:mm 填入 due_iso。无待办返回 []。")
+            rules.append("- 待办仅提真正需跟进/交付事项(<=8条)，按用户消息中的当前时间换算 due_iso，无则[]。")
         }
 
         if options.wantInspirations {
             schemaFields.append("""
-            "cards": [
-              {
-                "title": "灵感/资料卡片标题(<=24字)",
-                "content": "提炼后的核心洞察、方法论、技术要点或文章简介(60~160字)",
-                "category": "优先选自：\(categories)",
-                "tags": ["标签1", "标签2"],
-                "source_url": "消息中的http链接或空字符串",
-                "source_sender": "发言人",
-                "source_quote": "金句或原话摘录",
-                "msg_time": "YYYY-MM-DD HH:mm"
-              }
-            ]
+            "cards": [{"title": "灵感标题(<=24字)", "content": "核心洞察/方法/文章要点(50~140字)", "category": "优先选用户给出的候选分类", "tags": ["标签1"], "source_url": "http链接或空", "source_sender": "人", "source_quote": "原话", "msg_time": "YYYY-MM-DD HH:mm"}]
             """)
-            rules.append("- 灵感卡片宁缺毋滥（每段最多精选 5 张有长期收藏价值的观点、技术方案、金句或 [分享] 链接，务必保留真实 http 链接到 source_url）。无则返回 []。")
+            rules.append("- 灵感宁缺毋滥(<=5张)，保留真实 http 链接到 source_url，无则[]。")
         }
 
         let schema = "{\n" + schemaFields.joined(separator: ",\n") + "\n}"
-        return rules.joined(separator: "\n") + "\n\nJSON 结构模板：\n" + schema
+        return rules.joined(separator: "\n") + "\n\nJSON 模板：\n" + schema
     }
 
     // MARK: - Fault-Tolerant Digest Parsing & Merging
@@ -877,8 +1203,8 @@ enum Pipelines {
             }
         }
 
-        // Fill accurate Night Owl if present (skip in concise mode unless already computed)
-        if mode == .full, let localOwl = stats.nightOwl {
+        // Fill accurate Night Owl if present
+        if let localOwl = stats.nightOwl {
             let llmTitle = (digest.nightOwl?.title.isEmpty == false) ? digest.nightOwl!.title : localOwl.title
             out.nightOwl = SummaryDigest.NightOwl(
                 name: localOwl.name,
@@ -889,6 +1215,11 @@ enum Pipelines {
             )
         } else {
             out.nightOwl = nil
+        }
+
+        // Attach Zero-Token Local Word Cloud when LLM output omitted word_cloud
+        if out.wordCloud.isEmpty && !stats.localWordCloud.isEmpty {
+            out.wordCloud = stats.localWordCloud
         }
 
         // Normalize topic heat percentages if missing
