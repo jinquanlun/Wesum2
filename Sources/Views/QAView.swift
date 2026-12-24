@@ -266,7 +266,7 @@ struct QAPanelView: View {
                             withAnimation {
                                 messages.removeAll()
                                 errorText = nil
-        lastQuestion = question
+        lastQuestion = nil
                             }
                         }
                         .font(.caption)
@@ -496,7 +496,7 @@ struct QAPanelView: View {
         guard !question.isEmpty, !asking else { return }
         if preset == nil { input = "" }
         errorText = nil
-
+            lastQuestion = question
         let priorHistory: [(role: String, content: String)] = messages.suffix(6).map {
             ($0.role == .user ? "user" : "assistant", $0.text)
         }
